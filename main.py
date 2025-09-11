@@ -3,6 +3,7 @@
 # Features: PHQ-9/GAD-7 screening, AI chatbot, crisis detection, resource hub, booking, gamification
 
 from flask import Flask, render_template_string, request, jsonify, redirect, url_for, session, flash
+from werkzeug.security import generate_password_hash, check_password_hash
 import sqlite3
 import json
 import re
@@ -23,9 +24,12 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_hash TEXT UNIQUE NOT NULL,
+        email TEXT UNIQUE,
+        password_hash TEXT,
         total_points INTEGER DEFAULT 0,
         badges TEXT DEFAULT '[]',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        is_registered BOOLEAN DEFAULT FALSE
     )''')
     
     # Screening results table
@@ -108,6 +112,80 @@ def get_or_create_user():
     conn.close()
     
     return session['user_hash']
+
+# Authentication functions
+def get_current_user():
+    """Get current user data including registration status"""
+    user_hash = get_or_create_user()
+    
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('SELECT * FROM users WHERE user_hash = ?', (user_hash,))
+    user = c.fetchone()
+    conn.close()
+    
+    if user:
+        return {
+            'id': user[0],
+            'user_hash': user[1],
+            'email': user[2],
+            'is_registered': user[7],
+            'total_points': user[4],
+            'badges': json.loads(user[5])
+        }
+    return None
+
+def register_user(email, password):
+    """Register a new user with email and password"""
+    user_hash = session.get('user_hash') or hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+    password_hash = generate_password_hash(password)
+    
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    
+    try:
+        # Check if email already exists
+        c.execute('SELECT id FROM users WHERE email = ?', (email,))
+        if c.fetchone():
+            return False, "Email already registered"
+        
+        # Update existing anonymous user or create new one
+        c.execute('SELECT id FROM users WHERE user_hash = ?', (user_hash,))
+        existing_user = c.fetchone()
+        
+        if existing_user:
+            # Update anonymous user with registration details
+            c.execute('''UPDATE users SET email = ?, password_hash = ?, is_registered = TRUE 
+                        WHERE user_hash = ?''', (email, password_hash, user_hash))
+        else:
+            # Create new registered user
+            c.execute('''INSERT INTO users (user_hash, email, password_hash, is_registered) 
+                        VALUES (?, ?, ?, TRUE)''', (user_hash, email, password_hash))
+        
+        conn.commit()
+        session['user_hash'] = user_hash
+        session['user_email'] = email
+        return True, "Registration successful"
+        
+    except sqlite3.IntegrityError:
+        return False, "Email already registered"
+    finally:
+        conn.close()
+
+def login_user(email, password):
+    """Login user with email and password"""
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('SELECT user_hash, password_hash FROM users WHERE email = ? AND is_registered = TRUE', (email,))
+    user = c.fetchone()
+    conn.close()
+    
+    if user and check_password_hash(user[1], password):
+        session['user_hash'] = user[0]
+        session['user_email'] = email
+        return True, "Login successful"
+    
+    return False, "Invalid email or password"
 
 def add_points(user_hash, points, badge=None):
     conn = sqlite3.connect('mental_health.db')
@@ -248,6 +326,136 @@ def toggle_theme():
     session['theme'] = new_theme
     return redirect(request.referrer or '/')
 
+# Authentication routes
+@app.route('/signin', methods=['GET', 'POST'])
+def signin():
+    if request.method == 'POST':
+        email = request.form.get('email')
+        password = request.form.get('password')
+        
+        if not email or not password:
+            flash('Email and password are required', 'error')
+        else:
+            success, message = login_user(email, password)
+            if success:
+                flash(message, 'success')
+                return redirect(url_for('home'))
+            else:
+                flash(message, 'error')
+    
+    template = get_base_template().replace('{% block content %}{% endblock %}', '''
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-primary text-white text-center">
+                    <h3><i class="fas fa-sign-in-alt"></i> Sign In</h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-center mb-4">Sign in to save your progress and access your mental health journey across devices.</p>
+                    
+                    <form method="POST">
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email</label>
+                            <input type="email" class="form-control" id="email" name="email" required 
+                                   placeholder="your@email.com">
+                        </div>
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Password</label>
+                            <input type="password" class="form-control" id="password" name="password" required 
+                                   placeholder="Your password">
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fas fa-sign-in-alt"></i> Sign In
+                        </button>
+                    </form>
+                    
+                    <div class="text-center mt-3">
+                        <p>Don't have an account? <a href="/signup">Sign up here</a></p>
+                    </div>
+                    
+                    <div class="alert alert-info mt-3">
+                        <small><i class="fas fa-shield-alt"></i> We only require an email and password. No personal names or details needed for privacy.</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    ''')
+    return render_template_string(template)
+
+@app.route('/signup', methods=['GET', 'POST'])
+def signup():
+    if request.method == 'POST':
+        email = request.form.get('email')
+        password = request.form.get('password')
+        confirm_password = request.form.get('confirm_password')
+        
+        if not email or not password or not confirm_password:
+            flash('All fields are required', 'error')
+        elif password != confirm_password:
+            flash('Passwords do not match', 'error')
+        elif len(password) < 6:
+            flash('Password must be at least 6 characters', 'error')
+        else:
+            success, message = register_user(email, password)
+            if success:
+                flash(message, 'success')
+                return redirect(url_for('home'))
+            else:
+                flash(message, 'error')
+    
+    template = get_base_template().replace('{% block content %}{% endblock %}', '''
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-success text-white text-center">
+                    <h3><i class="fas fa-user-plus"></i> Sign Up</h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-center mb-4">Create an account to save your mental health progress and access your journey from any device.</p>
+                    
+                    <form method="POST">
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email</label>
+                            <input type="email" class="form-control" id="email" name="email" required 
+                                   placeholder="your@email.com">
+                            <div class="form-text">We'll never share your email with anyone else.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Password</label>
+                            <input type="password" class="form-control" id="password" name="password" required 
+                                   placeholder="At least 6 characters" minlength="6">
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirm_password" class="form-label">Confirm Password</label>
+                            <input type="password" class="form-control" id="confirm_password" name="confirm_password" required 
+                                   placeholder="Confirm your password">
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">
+                            <i class="fas fa-user-plus"></i> Create Account
+                        </button>
+                    </form>
+                    
+                    <div class="text-center mt-3">
+                        <p>Already have an account? <a href="/signin">Sign in here</a></p>
+                    </div>
+                    
+                    <div class="alert alert-info mt-3">
+                        <small><i class="fas fa-shield-alt"></i> <strong>Privacy First:</strong> We only ask for email and password. No names, phone numbers, or personal details required. Your mental health journey stays private.</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    ''')
+    return render_template_string(template)
+
+@app.route('/logout')
+def logout():
+    session.pop('user_email', None)
+    flash('You have been logged out', 'success')
+    return redirect(url_for('home'))
+
 # HTML Templates as strings (for single-file app)
 def get_base_template():
     theme = get_theme()
@@ -334,6 +542,15 @@ def get_base_template():
                 <a class="nav-link" href="/booking">Book Counselor</a>
                 <a class="nav-link" href="/progress">My Progress</a>
                 <a class="nav-link" href="/toggle_theme"><i class="{theme_icon}"></i> {theme_text}</a>
+                <div class="navbar-nav ms-2">
+                    {{% if session.get('user_email') %}}
+                        <span class="nav-link text-light"><i class="fas fa-user-circle"></i> {{{{ session.get('user_email') }}}}</span>
+                        <a class="nav-link" href="/logout">Logout</a>
+                    {{% else %}}
+                        <a class="nav-link" href="/signin">Sign In</a>
+                        <a class="nav-link" href="/signup">Sign Up</a>
+                    {{% endif %}}
+                </div>
             </div>
         </div>
     </nav>
