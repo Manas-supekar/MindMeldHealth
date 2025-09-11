@@ -72,6 +72,20 @@ def init_db():
         completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
     
+    # Rewards and coupons table
+    c.execute('''CREATE TABLE IF NOT EXISTS user_rewards (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_hash TEXT NOT NULL,
+        reward_type TEXT NOT NULL,
+        reward_title TEXT NOT NULL,
+        reward_description TEXT NOT NULL,
+        coupon_code TEXT,
+        points_milestone INTEGER NOT NULL,
+        earned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        claimed BOOLEAN DEFAULT FALSE,
+        expires_at TIMESTAMP
+    )''')
+    
     # Insert sample resources if not exists
     c.execute('''CREATE TABLE IF NOT EXISTS resources (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -194,8 +208,14 @@ def add_points(user_hash, points, badge=None):
     # Ensure user exists first
     c.execute('INSERT OR IGNORE INTO users (user_hash) VALUES (?)', (user_hash,))
     
+    # Get current points before adding new ones
+    c.execute('SELECT total_points FROM users WHERE user_hash = ?', (user_hash,))
+    current_result = c.fetchone()
+    current_points = current_result[0] if current_result else 0
+    
     # Add points
-    c.execute('UPDATE users SET total_points = total_points + ? WHERE user_hash = ?', (points, user_hash))
+    new_total = current_points + points
+    c.execute('UPDATE users SET total_points = ? WHERE user_hash = ?', (new_total, user_hash))
     
     # Add badge if provided
     if badge:
@@ -207,6 +227,111 @@ def add_points(user_hash, points, badge=None):
                 badges.append(badge)
                 c.execute('UPDATE users SET badges = ? WHERE user_hash = ?', (json.dumps(badges), user_hash))
     
+    # Check for milestone rewards
+    check_and_award_milestone_rewards(user_hash, current_points, new_total, c)
+    
+    conn.commit()
+    conn.close()
+
+# Reward system functions
+def check_and_award_milestone_rewards(user_hash, old_points, new_points, cursor):
+    """Check if user has reached new milestones and award rewards"""
+    
+    # Define reward milestones
+    milestones = [
+        {
+            'points': 50,
+            'type': 'coupon',
+            'title': '🎉 Welcome Gift!',
+            'description': 'Free wellness starter pack with meditation guides',
+            'coupon_code': f'WELCOME{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 100,
+            'type': 'voucher',
+            'title': '💝 Mental Health Book Voucher',
+            'description': '25% off on recommended mental health books',
+            'coupon_code': f'BOOK25{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 200,
+            'type': 'session',
+            'title': '🧠 Free Counseling Session',
+            'description': 'One complimentary 30-minute counseling session',
+            'coupon_code': f'COUNSEL{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 300,
+            'type': 'premium',
+            'title': '⭐ Premium Features Unlock',
+            'description': '1-month access to premium meditation content',
+            'coupon_code': f'PREMIUM{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 500,
+            'type': 'wellness',
+            'title': '🌟 Wellness Package',
+            'description': 'Complete wellness kit: journal, relaxation tools, & resources',
+            'coupon_code': f'WELLNESS{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 750,
+            'type': 'masterclass',
+            'title': '🎓 Mental Health Masterclass',
+            'description': 'Access to exclusive mental wellness masterclass series',
+            'coupon_code': f'MASTER{secrets.token_hex(4).upper()}'
+        },
+        {
+            'points': 1000,
+            'type': 'champion',
+            'title': '🏆 Mental Health Champion',
+            'description': 'VIP access: priority counselor booking + exclusive resources',
+            'coupon_code': f'CHAMPION{secrets.token_hex(4).upper()}'
+        }
+    ]
+    
+    # Check which milestones were crossed
+    for milestone in milestones:
+        milestone_points = milestone['points']
+        
+        # If user crossed this milestone (old points < milestone <= new points)
+        if old_points < milestone_points <= new_points:
+            # Check if reward already exists
+            cursor.execute('SELECT id FROM user_rewards WHERE user_hash = ? AND points_milestone = ?', 
+                          (user_hash, milestone_points))
+            existing_reward = cursor.fetchone()
+            
+            if not existing_reward:
+                # Award new reward with 30-day expiry
+                expires_at = datetime.datetime.now() + datetime.timedelta(days=30)
+                
+                cursor.execute('''INSERT INTO user_rewards 
+                                (user_hash, reward_type, reward_title, reward_description, 
+                                 coupon_code, points_milestone, expires_at) 
+                                VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                              (user_hash, milestone['type'], milestone['title'], 
+                               milestone['description'], milestone['coupon_code'], 
+                               milestone_points, expires_at))
+                
+                # Flash success message
+                flash(f"🎉 Milestone Reached! You earned: {milestone['title']}", "success")
+
+def get_user_rewards(user_hash):
+    """Get all rewards for a user"""
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('''SELECT * FROM user_rewards WHERE user_hash = ? ORDER BY earned_at DESC''', (user_hash,))
+    rewards = c.fetchall()
+    conn.close()
+    
+    return rewards
+
+def claim_reward(user_hash, reward_id):
+    """Mark a reward as claimed"""
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('UPDATE user_rewards SET claimed = TRUE WHERE id = ? AND user_hash = ?', 
+              (reward_id, user_hash))
     conn.commit()
     conn.close()
     
@@ -641,6 +766,247 @@ def logout():
     flash('You have been logged out', 'success')
     return redirect(url_for('home'))
 
+@app.route('/rewards')
+def rewards():
+    """Display user rewards and coupons"""
+    user_hash = get_or_create_user()
+    user_rewards = get_user_rewards(user_hash)
+    
+    # Get user data for points display
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('SELECT total_points FROM users WHERE user_hash = ?', (user_hash,))
+    result = c.fetchone()
+    current_points = result[0] if result else 0
+    conn.close()
+    
+    # Calculate next milestone
+    milestones = [50, 100, 200, 300, 500, 750, 1000]
+    next_milestone = None
+    points_to_next = 0
+    
+    for milestone in milestones:
+        if current_points < milestone:
+            next_milestone = milestone
+            points_to_next = milestone - current_points
+            break
+    
+    template = get_base_template().replace('{% block content %}{% endblock %}', '''
+    <div class="row">
+        <div class="col-md-8">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2><i class="fas fa-gift text-warning"></i> Your Rewards & Coupons</h2>
+                <div class="points-display">
+                    <h5><i class="fas fa-star"></i> {{ current_points }} Points</h5>
+                    {% if next_milestone %}
+                    <small>{{ points_to_next }} points to next reward!</small>
+                    {% else %}
+                    <small>🏆 All milestones reached!</small>
+                    {% endif %}
+                </div>
+            </div>
+            
+            {% if rewards %}
+            <div class="row">
+                {% for reward in rewards %}
+                <div class="col-md-6 mb-4">
+                    <div class="card reward-card h-100">
+                        <div class="card-header bg-gradient text-white text-center" 
+                             style="background: linear-gradient(135deg, #667eea, #764ba2);">
+                            <h5 class="mb-0">{{ reward[3] }}</h5>
+                        </div>
+                        <div class="card-body text-center">
+                            <p class="card-text mb-3">{{ reward[4] }}</p>
+                            {% if reward[5] %}
+                            <div class="coupon-code p-3 mb-3" style="background: rgba(102, 126, 234, 0.1); border-radius: 10px;">
+                                <strong>Coupon Code:</strong><br>
+                                <span class="h4 text-primary font-monospace">{{ reward[5] }}</span>
+                            </div>
+                            {% endif %}
+                            <div class="mb-3">
+                                <small class="text-muted">
+                                    Earned: {{ reward[7][:10] }}<br>
+                                    {% if reward[9] %}
+                                    Expires: {{ reward[9][:10] }}
+                                    {% endif %}
+                                </small>
+                            </div>
+                            {% if not reward[8] %}
+                            <form method="POST" action="/rewards/claim">
+                                <input type="hidden" name="reward_id" value="{{ reward[0] }}">
+                                <button type="submit" class="btn btn-success">
+                                    <i class="fas fa-check"></i> Claim Reward
+                                </button>
+                            </form>
+                            {% else %}
+                            <span class="badge bg-success">✓ Claimed</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="card text-center">
+                <div class="card-body py-5">
+                    <i class="fas fa-gift fa-4x text-muted mb-4"></i>
+                    <h4>No Rewards Yet</h4>
+                    <p class="lead">Start earning points to unlock amazing rewards!</p>
+                    <a href="/screening" class="btn btn-primary me-2">Take Assessment (+10 points)</a>
+                    <a href="/chatbot" class="btn btn-success">Chat with AI (+5 points)</a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h5><i class="fas fa-trophy"></i> Reward Milestones</h5>
+                </div>
+                <div class="card-body">
+                    <div class="milestone-list">
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 50 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>🎉 Welcome Gift</strong><br>
+                                <small>Wellness starter pack</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 50 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">50 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 100 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>💝 Book Voucher</strong><br>
+                                <small>25% off books</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 100 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">100 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 200 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>🧠 Free Session</strong><br>
+                                <small>Counseling session</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 200 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">200 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 300 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>⭐ Premium Access</strong><br>
+                                <small>1-month premium</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 300 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">300 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 500 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>🌟 Wellness Kit</strong><br>
+                                <small>Complete package</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 500 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">500 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 750 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>🎓 Masterclass</strong><br>
+                                <small>Exclusive series</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 750 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">750 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="milestone-item d-flex justify-content-between align-items-center mb-3 p-2 rounded" 
+                             style="background: {{ 'rgba(40, 167, 69, 0.1)' if current_points >= 1000 else 'rgba(108, 117, 125, 0.1)' }};">
+                            <div>
+                                <strong>🏆 Champion</strong><br>
+                                <small>VIP access</small>
+                            </div>
+                            <div class="text-end">
+                                {% if current_points >= 1000 %}
+                                <i class="fas fa-check-circle text-success"></i>
+                                {% else %}
+                                <span class="badge bg-secondary">1000 pts</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card mt-4">
+                <div class="card-header bg-primary text-white">
+                    <h5><i class="fas fa-info-circle"></i> How to Earn Points</h5>
+                </div>
+                <div class="card-body">
+                    <ul class="list-unstyled">
+                        <li class="mb-2"><i class="fas fa-clipboard-check text-primary"></i> Complete Assessment: <strong>+10 points</strong></li>
+                        <li class="mb-2"><i class="fas fa-robot text-success"></i> Chat with AI: <strong>+5 points</strong></li>
+                        <li class="mb-2"><i class="fas fa-book text-info"></i> Use Resources: <strong>+3 points</strong></li>
+                        <li class="mb-2"><i class="fas fa-calendar text-warning"></i> Book Counselor: <strong>+15 points</strong></li>
+                        <li class="mb-2"><i class="fas fa-user-plus text-secondary"></i> Complete Profile: <strong>+20 points</strong></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    ''')
+    
+    return render_template_string(template, rewards=user_rewards, current_points=current_points, 
+                                next_milestone=next_milestone, points_to_next=points_to_next)
+
+@app.route('/rewards/claim', methods=['POST'])
+def claim_reward_route():
+    """Claim a reward"""
+    user_hash = get_or_create_user()
+    reward_id = request.form.get('reward_id')
+    
+    if reward_id:
+        claim_reward(user_hash, reward_id)
+        flash('🎉 Reward claimed successfully! Check your email for details.', 'success')
+    
+    return redirect(url_for('rewards'))
+
 # HTML Templates as strings (for single-file app)
 def get_base_template():
     theme = get_theme()
@@ -1073,6 +1439,7 @@ def get_base_template():
                 <a class="nav-link" href="/resources">Resources</a>
                 <a class="nav-link" href="/booking">Book Counselor</a>
                 <a class="nav-link" href="/progress">My Progress</a>
+                <a class="nav-link" href="/rewards"><i class="fas fa-gift"></i> Rewards</a>
                 <a class="nav-link" href="/toggle_theme"><i class="{theme_icon}"></i> {theme_text}</a>
                 <div class="navbar-nav ms-2">
                     {{% if session.get('user_email') %}}
