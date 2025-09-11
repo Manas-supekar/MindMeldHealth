@@ -10,143 +10,231 @@ import re
 import datetime
 import hashlib
 import secrets
+import os
+import logging
+from contextlib import contextmanager
 
 app = Flask(__name__)
-# Use a consistent secret key for session management (in production, use environment variable)
-app.secret_key = 'mental-health-platform-secret-key-2025-secure'
+# Use a secure secret key from environment variable or generate a random one
+app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+# Database configuration
+DATABASE_PATH = 'mental_health.db'
+
+@contextmanager
+def get_db_connection():
+    """Context manager for database connections with proper error handling"""
+    conn = None
+    try:
+        conn = sqlite3.connect(DATABASE_PATH)
+        conn.row_factory = sqlite3.Row  # Enable column access by name
+        yield conn
+    except sqlite3.Error as e:
+        logger.error(f"Database error: {e}")
+        if conn:
+            conn.rollback()
+        raise
+    except Exception as e:
+        logger.error(f"Unexpected error during database operation: {e}")
+        if conn:
+            conn.rollback()
+        raise
+    finally:
+        if conn:
+            conn.close()
+
+def execute_db_query(query, params=None, fetch_one=False, fetch_all=False, commit=False):
+    """Execute database query with proper error handling"""
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            if params:
+                cursor.execute(query, params)
+            else:
+                cursor.execute(query)
+            
+            if commit:
+                conn.commit()
+            
+            if fetch_one:
+                return cursor.fetchone()
+            elif fetch_all:
+                return cursor.fetchall()
+            
+            # For UPDATE/DELETE queries, return rowcount to indicate affected rows
+            # For INSERT queries, return lastrowid
+            query_upper = query.strip().upper()
+            if query_upper.startswith(('UPDATE', 'DELETE')):
+                return cursor.rowcount
+            else:
+                return cursor.lastrowid
+    except sqlite3.Error as e:
+        logger.error(f"Database query failed: {query}, params: {params}, error: {e}")
+        return None
+    except Exception as e:
+        logger.error(f"Unexpected error executing query: {query}, error: {e}")
+        return None
 
 # Database initialization
 def init_db():
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    
-    # Users table for gamification
-    c.execute('''CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_hash TEXT UNIQUE NOT NULL,
-        email TEXT UNIQUE,
-        password_hash TEXT,
-        total_points INTEGER DEFAULT 0,
-        badges TEXT DEFAULT '[]',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        is_registered BOOLEAN DEFAULT FALSE
-    )''')
-    
-    # Screening results table
-    c.execute('''CREATE TABLE IF NOT EXISTS screenings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_hash TEXT,
-        screening_type TEXT NOT NULL,
-        responses TEXT NOT NULL,
-        score INTEGER NOT NULL,
-        interpretation TEXT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )''')
-    
-    # Bookings table
-    c.execute('''CREATE TABLE IF NOT EXISTS bookings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL,
-        preferred_slot TEXT NOT NULL,
-        counsellor TEXT NOT NULL,
-        message TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )''')
-    
-    # Crisis alerts table
-    c.execute('''CREATE TABLE IF NOT EXISTS crisis_alerts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_hash TEXT,
-        message TEXT NOT NULL,
-        alert_type TEXT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )''')
-    
-    # Resource completions table
-    c.execute('''CREATE TABLE IF NOT EXISTS resource_completions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_hash TEXT NOT NULL,
-        resource_id TEXT NOT NULL,
-        resource_type TEXT NOT NULL,
-        completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )''')
-    
-    # Rewards and coupons table
-    c.execute('''CREATE TABLE IF NOT EXISTS user_rewards (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_hash TEXT NOT NULL,
-        reward_type TEXT NOT NULL,
-        reward_title TEXT NOT NULL,
-        reward_description TEXT NOT NULL,
-        coupon_code TEXT,
-        points_milestone INTEGER NOT NULL,
-        earned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        claimed BOOLEAN DEFAULT FALSE,
-        expires_at TIMESTAMP
-    )''')
-    
-    # Insert sample resources if not exists
-    c.execute('''CREATE TABLE IF NOT EXISTS resources (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        description TEXT NOT NULL,
-        resource_type TEXT NOT NULL,
-        language TEXT NOT NULL,
-        url TEXT,
-        content TEXT
-    )''')
-    
-    # Insert sample resources
-    sample_resources = [
-        ("Deep Breathing Exercise", "5-minute guided breathing exercise for stress relief", "audio", "English", "#", "Focus on your breath for relaxation"),
-        ("Mindfulness Meditation", "10-minute mindfulness session", "video", "English", "#", "Practice present moment awareness"),
-        ("Sleep Hygiene Guide", "Comprehensive guide to better sleep habits", "pdf", "English", "#", "Tips for improving sleep quality"),
-        ("Ejercicio de Respiración", "Ejercicio de respiración guiada de 5 minutos", "audio", "Spanish", "#", "Enfócate en tu respiración para relajarte"),
-        ("Guide de Méditation", "Session de pleine conscience de 10 minutes", "video", "French", "#", "Pratique de la conscience du moment présent"),
-        ("Anxiety Coping Strategies", "Practical techniques for managing anxiety", "pdf", "English", "#", "Evidence-based strategies for anxiety management")
-    ]
-    
-    for resource in sample_resources:
-        c.execute('''INSERT OR IGNORE INTO resources (title, description, resource_type, language, url, content) 
-                     VALUES (?, ?, ?, ?, ?, ?)''', resource)
-    
-    conn.commit()
-    conn.close()
+    """Initialize database with proper error handling and connection management"""
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Users table for gamification
+            cursor.execute('''CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_hash TEXT UNIQUE NOT NULL,
+                email TEXT UNIQUE,
+                password_hash TEXT,
+                total_points INTEGER DEFAULT 0,
+                badges TEXT DEFAULT '[]',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                is_registered BOOLEAN DEFAULT FALSE
+            )''')
+            
+            # Screening results table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS screenings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_hash TEXT,
+                screening_type TEXT NOT NULL,
+                responses TEXT NOT NULL,
+                score INTEGER NOT NULL,
+                interpretation TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )''')
+            
+            # Bookings table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS bookings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                preferred_slot TEXT NOT NULL,
+                counsellor TEXT NOT NULL,
+                message TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )''')
+            
+            # Crisis alerts table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS crisis_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_hash TEXT,
+                message TEXT NOT NULL,
+                alert_type TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )''')
+            
+            # Resource completions table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS resource_completions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_hash TEXT NOT NULL,
+                resource_id TEXT NOT NULL,
+                resource_type TEXT NOT NULL,
+                completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )''')
+            
+            # Rewards and coupons table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS user_rewards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_hash TEXT NOT NULL,
+                reward_type TEXT NOT NULL,
+                reward_title TEXT NOT NULL,
+                reward_description TEXT NOT NULL,
+                coupon_code TEXT,
+                points_milestone INTEGER NOT NULL,
+                earned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                claimed BOOLEAN DEFAULT FALSE,
+                expires_at TIMESTAMP
+            )''')
+            
+            # Resources table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS resources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                resource_type TEXT NOT NULL,
+                language TEXT NOT NULL,
+                url TEXT,
+                content TEXT
+            )''')
+            
+            # Insert sample resources
+            sample_resources = [
+                ("Deep Breathing Exercise", "5-minute guided breathing exercise for stress relief", "audio", "English", "#", "Focus on your breath for relaxation"),
+                ("Mindfulness Meditation", "10-minute mindfulness session", "video", "English", "#", "Practice present moment awareness"),
+                ("Sleep Hygiene Guide", "Comprehensive guide to better sleep habits", "pdf", "English", "#", "Tips for improving sleep quality"),
+                ("Ejercicio de Respiración", "Ejercicio de respiración guiada de 5 minutos", "audio", "Spanish", "#", "Enfócate en tu respiración para relajarte"),
+                ("Guide de Méditation", "Session de pleine conscience de 10 minutes", "video", "French", "#", "Pratique de la conscience du moment présent"),
+                ("Anxiety Coping Strategies", "Practical techniques for managing anxiety", "pdf", "English", "#", "Evidence-based strategies for anxiety management")
+            ]
+            
+            for resource in sample_resources:
+                cursor.execute('''INSERT OR IGNORE INTO resources (title, description, resource_type, language, url, content) 
+                                 VALUES (?, ?, ?, ?, ?, ?)''', resource)
+            
+            conn.commit()
+            logger.info("Database initialized successfully")
+    except Exception as e:
+        logger.error(f"Failed to initialize database: {e}")
+        raise
 
 # User management functions
 def get_or_create_user():
+    """Get or create user with proper error handling"""
     if 'user_hash' not in session:
         session['user_hash'] = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
     
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('INSERT OR IGNORE INTO users (user_hash) VALUES (?)', (session['user_hash'],))
-    conn.commit()
-    conn.close()
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('INSERT OR IGNORE INTO users (user_hash) VALUES (?)', (session['user_hash'],))
+            conn.commit()
+            logger.debug(f"User created/retrieved: {session['user_hash'][:8]}...")
+    except Exception as e:
+        logger.error(f"Failed to get or create user: {e}")
+        # Return the user_hash anyway since it's in session
+        # This allows the app to continue functioning even with DB issues
     
     return session['user_hash']
 
 # Authentication functions
 def get_current_user():
-    """Get current user data including registration status"""
+    """Get current user data including registration status with proper error handling"""
     user_hash = get_or_create_user()
     
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT * FROM users WHERE user_hash = ?', (user_hash,))
-    user = c.fetchone()
-    conn.close()
-    
-    if user:
+    try:
+        result = execute_db_query(
+            'SELECT id, user_hash, email, password_hash, total_points, badges, created_at, is_registered FROM users WHERE user_hash = ?',
+            params=(user_hash,),
+            fetch_one=True
+        )
+        
+        if result:
+            return {
+                'id': result[0],
+                'user_hash': result[1],
+                'email': result[2],
+                'is_registered': bool(result[7]),
+                'total_points': result[4] or 0,
+                'badges': json.loads(result[5] or '[]')
+            }
+    except Exception as e:
+        logger.error(f"Failed to get current user data: {e}")
+        # Return basic user data structure to prevent crashes
         return {
-            'id': user[0],
-            'user_hash': user[1],
-            'email': user[2],
-            'is_registered': user[7],
-            'total_points': user[4],
-            'badges': json.loads(user[5])
+            'id': None,
+            'user_hash': user_hash,
+            'email': None,
+            'is_registered': False,
+            'total_points': 0,
+            'badges': []
         }
+    
     return None
 
 def register_user(email, password):
@@ -187,51 +275,77 @@ def register_user(email, password):
         conn.close()
 
 def login_user(email, password):
-    """Login user with email and password"""
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT user_hash, password_hash FROM users WHERE email = ? AND is_registered = TRUE', (email,))
-    user = c.fetchone()
-    conn.close()
-    
-    if user and check_password_hash(user[1], password):
-        session['user_hash'] = user[0]
-        session['user_email'] = email
-        return True, "Login successful"
-    
-    return False, "Invalid email or password"
+    """Login user with email and password with proper error handling"""
+    try:
+        result = execute_db_query(
+            'SELECT user_hash, password_hash FROM users WHERE email = ? AND is_registered = TRUE',
+            params=(email,),
+            fetch_one=True
+        )
+        
+        if result and check_password_hash(result[1], password):
+            session['user_hash'] = result[0]
+            session['user_email'] = email
+            logger.info(f"User logged in successfully: {email}")
+            return True, "Login successful"
+        
+        logger.warning(f"Failed login attempt for email: {email}")
+        return False, "Invalid email or password"
+    except Exception as e:
+        logger.error(f"Database error during login for {email}: {e}")
+        return False, "Login system temporarily unavailable. Please try again later."
 
 def add_points(user_hash, points, badge=None):
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    
-    # Ensure user exists first
-    c.execute('INSERT OR IGNORE INTO users (user_hash) VALUES (?)', (user_hash,))
-    
-    # Get current points before adding new ones
-    c.execute('SELECT total_points FROM users WHERE user_hash = ?', (user_hash,))
-    current_result = c.fetchone()
-    current_points = current_result[0] if current_result else 0
-    
-    # Add points
-    new_total = current_points + points
-    c.execute('UPDATE users SET total_points = ? WHERE user_hash = ?', (new_total, user_hash))
-    
-    # Add badge if provided
-    if badge:
-        c.execute('SELECT badges FROM users WHERE user_hash = ?', (user_hash,))
-        result = c.fetchone()
-        if result:
-            badges = json.loads(result[0] or '[]')  # Handle None case
-            if badge not in badges:
-                badges.append(badge)
-                c.execute('UPDATE users SET badges = ? WHERE user_hash = ?', (json.dumps(badges), user_hash))
-    
-    # Check for milestone rewards
-    check_and_award_milestone_rewards(user_hash, current_points, new_total, c)
-    
-    conn.commit()
-    conn.close()
+    """Add points to user account with proper error handling"""
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Ensure user exists first
+            cursor.execute('INSERT OR IGNORE INTO users (user_hash) VALUES (?)', (user_hash,))
+            
+            # Get current points before adding new ones
+            current_result = execute_db_query(
+                'SELECT total_points FROM users WHERE user_hash = ?',
+                params=(user_hash,),
+                fetch_one=True
+            )
+            current_points = current_result[0] if current_result else 0
+            
+            # Add points
+            new_total = current_points + points
+            execute_db_query(
+                'UPDATE users SET total_points = ? WHERE user_hash = ?',
+                params=(new_total, user_hash),
+                commit=True
+            )
+            
+            # Add badge if provided
+            if badge:
+                badge_result = execute_db_query(
+                    'SELECT badges FROM users WHERE user_hash = ?',
+                    params=(user_hash,),
+                    fetch_one=True
+                )
+                if badge_result:
+                    badges = json.loads(badge_result[0] or '[]')  # Handle None case
+                    if badge not in badges:
+                        badges.append(badge)
+                        execute_db_query(
+                            'UPDATE users SET badges = ? WHERE user_hash = ?',
+                            params=(json.dumps(badges), user_hash),
+                            commit=True
+                        )
+                        logger.info(f"Badge awarded to user {user_hash[:8]}...: {badge}")
+            
+            # Check for milestone rewards
+            check_and_award_milestone_rewards(user_hash, current_points, new_total, cursor)
+            
+            conn.commit()
+            logger.debug(f"Added {points} points to user {user_hash[:8]}... (total: {new_total})")
+    except Exception as e:
+        logger.error(f"Failed to add points to user {user_hash[:8] if user_hash else 'unknown'}...: {e}")
+        # Don't raise exception to prevent breaking the app flow
 
 # Reward system functions
 def check_and_award_milestone_rewards(user_hash, old_points, new_points, cursor):
@@ -317,23 +431,33 @@ def check_and_award_milestone_rewards(user_hash, old_points, new_points, cursor)
                 flash(f"🎉 Milestone Reached! You earned: {milestone['title']}", "success")
 
 def get_user_rewards(user_hash):
-    """Get all rewards for a user"""
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('''SELECT * FROM user_rewards WHERE user_hash = ? ORDER BY earned_at DESC''', (user_hash,))
-    rewards = c.fetchall()
-    conn.close()
-    
-    return rewards
+    """Get all rewards for a user with proper error handling"""
+    try:
+        rewards = execute_db_query(
+            'SELECT * FROM user_rewards WHERE user_hash = ? ORDER BY earned_at DESC',
+            params=(user_hash,),
+            fetch_all=True
+        )
+        return rewards or []
+    except Exception as e:
+        logger.error(f"Failed to get user rewards for {user_hash[:8] if user_hash else 'unknown'}...: {e}")
+        return []
 
 def claim_reward(user_hash, reward_id):
-    """Mark a reward as claimed"""
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('UPDATE user_rewards SET claimed = TRUE WHERE id = ? AND user_hash = ?', 
-              (reward_id, user_hash))
-    conn.commit()
-    conn.close()
+    """Mark a reward as claimed with proper error handling"""
+    try:
+        result = execute_db_query(
+            'UPDATE user_rewards SET claimed = TRUE WHERE id = ? AND user_hash = ?',
+            params=(reward_id, user_hash),
+            commit=True
+        )
+        if result is not None and result > 0:
+            logger.info(f"Reward {reward_id} claimed by user {user_hash[:8] if user_hash else 'unknown'}...")
+            return True
+        return False
+    except Exception as e:
+        logger.error(f"Failed to claim reward {reward_id} for user {user_hash[:8] if user_hash else 'unknown'}...: {e}")
+        return False
     
 
 # Language detection helper function
@@ -405,12 +529,22 @@ def detect_crisis(text):
     return False
 
 def log_crisis_alert(user_hash, message, alert_type):
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('INSERT INTO crisis_alerts (user_hash, message, alert_type) VALUES (?, ?, ?)',
-              (user_hash, message, alert_type))
-    conn.commit()
-    conn.close()
+    """Log crisis alert with proper error handling"""
+    try:
+        result = execute_db_query(
+            'INSERT INTO crisis_alerts (user_hash, message, alert_type) VALUES (?, ?, ?)',
+            params=(user_hash, message, alert_type),
+            commit=True
+        )
+        if result is not None:
+            logger.warning(f"CRISIS ALERT logged for user {user_hash[:8] if user_hash else 'unknown'}...: {alert_type}")
+            return True
+        return False
+    except Exception as e:
+        logger.error(f"Failed to log crisis alert for user {user_hash[:8] if user_hash else 'unknown'}...: {e}")
+        # This is a critical function, so we should still try to log to system logs
+        logger.critical(f"CRISIS ALERT (failed to save to DB): user={user_hash}, type={alert_type}, message={message[:100]}...")
+        return False
 
 # PHQ-9 and GAD-7 scoring functions
 def calculate_phq9_score(responses):
@@ -1031,6 +1165,7 @@ def get_base_template():
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mental Health Platform</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💙</text></svg>">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -1564,7 +1699,7 @@ def get_home_template():
 '''
 
 # Routes
-@app.route('/')
+@app.route('/', methods=['GET', 'POST'])
 def home():
     # If user is not registered, redirect to welcome/signin page
     if not session.get('user_email'):
@@ -1573,19 +1708,23 @@ def home():
     # If user is signed in, show the dashboard
     user_hash = get_or_create_user()
     
-    # Get user data for progress display
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT total_points, badges FROM users WHERE user_hash = ?', (user_hash,))
-    result = c.fetchone()
-    conn.close()
-    
+    # Get user data for progress display with error handling
     user_data = None
-    if result:
-        user_data = {
-            'total_points': result[0],
-            'badges': json.loads(result[1])
-        }
+    try:
+        result = execute_db_query(
+            'SELECT total_points, badges FROM users WHERE user_hash = ?',
+            params=(user_hash,),
+            fetch_one=True
+        )
+        if result:
+            user_data = {
+                'total_points': result[0] or 0,
+                'badges': json.loads(result[1] or '[]')
+            }
+    except Exception as e:
+        logger.error(f"Failed to get user data for home page: {e}")
+        # Provide fallback data to prevent page crash
+        user_data = {'total_points': 0, 'badges': []}
     
     template = get_base_template().replace('{% block content %}{% endblock %}', get_home_template())
     return render_template_string(template, user_data=user_data)
@@ -2092,7 +2231,12 @@ def chatbot():
                 },
                 body: JSON.stringify({message: message})
             })
-            .then(response => response.json())
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return response.json();
+            })
             .then(data => {
                 addMessageToChat('AI Assistant', data.response, 'ai');
                 
@@ -2101,8 +2245,12 @@ def chatbot():
                 }
             })
             .catch(error => {
-                console.error('Error:', error);
-                addMessageToChat('AI Assistant', 'Sorry, I encountered an error. Please try again.', 'ai');
+                console.error('Chatbot API Error:', {
+                    message: error.message || 'Unknown error',
+                    name: error.name || 'Error',
+                    stack: error.stack || 'No stack trace available'
+                });
+                addMessageToChat('AI Assistant', 'Sorry, I encountered an error connecting to the chat service. Please try again.', 'ai');
             });
         }
         
@@ -2145,19 +2293,26 @@ def chatbot_message():
 
 @app.route('/resources')
 def resources():
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT * FROM resources ORDER BY language, resource_type')
-    resources_list = c.fetchall()
-    conn.close()
+    try:
+        resources_list = execute_db_query(
+            'SELECT * FROM resources ORDER BY language, resource_type',
+            fetch_all=True
+        )
+        if resources_list is None:
+            resources_list = []
+            logger.warning("No resources found or database error occurred")
+    except Exception as e:
+        logger.error(f"Failed to fetch resources: {e}")
+        resources_list = []
     
     # Group resources by language
     resources_by_lang = {}
-    for resource in resources_list:
-        lang = resource[4]  # language column
-        if lang not in resources_by_lang:
-            resources_by_lang[lang] = []
-        resources_by_lang[lang].append(resource)
+    if resources_list and isinstance(resources_list, list):
+        for resource in resources_list:
+            lang = resource[4]  # language column
+            if lang not in resources_by_lang:
+                resources_by_lang[lang] = []
+            resources_by_lang[lang].append(resource)
     
     resources_html = ''
     for lang, lang_resources in resources_by_lang.items():
@@ -2220,7 +2375,12 @@ def resources():
                         resource_type: resourceType
                     })
                 })
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response.json();
+                })
                 .then(data => {
                     if (data.success) {
                         this.innerHTML = '<i class="fas fa-check"></i> Completed';
@@ -2238,7 +2398,22 @@ def resources():
                     }
                 })
                 .catch(error => {
-                    console.error('Error:', error);
+                    console.error('Resource completion error:', {
+                        message: error.message || 'Unknown error',
+                        name: error.name || 'Error',
+                        stack: error.stack || 'No stack trace available',
+                        resourceId: resourceId,
+                        resourceType: resourceType
+                    });
+                    
+                    // Show user-friendly error message
+                    const alert = document.createElement('div');
+                    alert.className = 'alert alert-danger alert-dismissible fade show';
+                    alert.innerHTML = `
+                        <strong>Error:</strong> Failed to mark resource as completed. Please try again.
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    `;
+                    document.querySelector('.container').insertBefore(alert, document.querySelector('h2').nextSibling);
                 });
             });
         });
@@ -2253,38 +2428,51 @@ def complete_resource():
     resource_id = data.get('resource_id')
     resource_type = data.get('resource_type')
     
-    # Check if already completed
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT id FROM resource_completions WHERE user_hash = ? AND resource_id = ?', 
-              (user_hash, resource_id))
-    
-    if c.fetchone():
-        conn.close()
-        return jsonify({'success': False, 'message': 'Already completed'})
-    
-    # Mark as completed
-    c.execute('INSERT INTO resource_completions (user_hash, resource_id, resource_type) VALUES (?, ?, ?)',
-              (user_hash, resource_id, resource_type))
-    conn.commit()
-    conn.close()
-    
-    # Award points and check for badges
-    add_points(user_hash, 15)
-    
-    # Check for resource-related badges
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('SELECT COUNT(*) FROM resource_completions WHERE user_hash = ?', (user_hash,))
-    completion_count = c.fetchone()[0]
-    conn.close()
-    
-    if completion_count >= 5:
-        add_points(user_hash, 0, "Resource Explorer")
-    if completion_count >= 10:
-        add_points(user_hash, 0, "Knowledge Seeker")
-    
-    return jsonify({'success': True, 'points_earned': 15})
+    try:
+        # Check if already completed
+        existing_completion = execute_db_query(
+            'SELECT id FROM resource_completions WHERE user_hash = ? AND resource_id = ?',
+            params=(user_hash, resource_id),
+            fetch_one=True
+        )
+        
+        if existing_completion:
+            return jsonify({'success': False, 'message': 'Already completed'})
+        
+        # Mark as completed
+        completion_result = execute_db_query(
+            'INSERT INTO resource_completions (user_hash, resource_id, resource_type) VALUES (?, ?, ?)',
+            params=(user_hash, resource_id, resource_type),
+            commit=True
+        )
+        
+        if completion_result is None:
+            logger.error(f"Failed to mark resource {resource_id} as completed for user {user_hash[:8]}...")
+            return jsonify({'success': False, 'message': 'Database error occurred'})
+        
+        # Award points and check for badges
+        add_points(user_hash, 15)
+        
+        # Check for resource-related badges
+        count_result = execute_db_query(
+            'SELECT COUNT(*) FROM resource_completions WHERE user_hash = ?',
+            params=(user_hash,),
+            fetch_one=True
+        )
+        
+        completion_count = count_result[0] if count_result else 0
+        
+        if completion_count >= 5:
+            add_points(user_hash, 0, "Resource Explorer")
+        if completion_count >= 10:
+            add_points(user_hash, 0, "Knowledge Seeker")
+        
+        logger.info(f"Resource {resource_id} completed by user {user_hash[:8]}... (total completions: {completion_count})")
+        return jsonify({'success': True, 'points_earned': 15})
+        
+    except Exception as e:
+        logger.error(f"Error completing resource {resource_id} for user {user_hash[:8] if user_hash else 'unknown'}...: {e}")
+        return jsonify({'success': False, 'message': 'System error. Please try again later.'})
 
 @app.route('/booking')
 def booking():
@@ -2402,13 +2590,24 @@ def booking_submit():
     counsellor = request.form.get('counsellor')
     message = request.form.get('message', '')
     
-    # Store booking
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    c.execute('INSERT INTO bookings (name, email, preferred_slot, counsellor, message) VALUES (?, ?, ?, ?, ?)',
-              (name, email, preferred_slot, counsellor, message))
-    conn.commit()
-    conn.close()
+    # Store booking with error handling
+    try:
+        booking_result = execute_db_query(
+            'INSERT INTO bookings (name, email, preferred_slot, counsellor, message) VALUES (?, ?, ?, ?, ?)',
+            params=(name, email, preferred_slot, counsellor, message),
+            commit=True
+        )
+        
+        if booking_result is None:
+            logger.error(f"Failed to store booking for {email}")
+            flash("Sorry, there was an error processing your booking. Please try again.", "error")
+            return redirect(url_for('booking'))
+        
+        logger.info(f"Booking submitted successfully for {email} with {counsellor}")
+    except Exception as e:
+        logger.error(f"Database error during booking submission for {email}: {e}")
+        flash("Sorry, there was an error processing your booking. Please try again.", "error")
+        return redirect(url_for('booking'))
     
     # Award points
     user_hash = get_or_create_user()
@@ -2444,30 +2643,44 @@ def booking_confirmation():
 def progress():
     user_hash = get_or_create_user()
     
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
+    # Get user data with error handling
+    user_data = {'total_points': 0, 'badges': []}
+    try:
+        user_result = execute_db_query(
+            'SELECT total_points, badges FROM users WHERE user_hash = ?',
+            params=(user_hash,),
+            fetch_one=True
+        )
+        if user_result:
+            user_data = {
+                'total_points': user_result[0] or 0,
+                'badges': json.loads(user_result[1] or '[]')
+            }
+    except Exception as e:
+        logger.error(f"Failed to get user data for progress page: {e}")
     
-    # Get user data
-    c.execute('SELECT total_points, badges FROM users WHERE user_hash = ?', (user_hash,))
-    user_result = c.fetchone()
+    # Get screening history with error handling
+    screenings = []
+    try:
+        screenings = execute_db_query(
+            'SELECT screening_type, score, interpretation, created_at FROM screenings WHERE user_hash = ? ORDER BY created_at DESC LIMIT 10',
+            params=(user_hash,),
+            fetch_all=True
+        ) or []
+    except Exception as e:
+        logger.error(f"Failed to get screening history for progress page: {e}")
     
-    # Get screening history
-    c.execute('SELECT screening_type, score, interpretation, created_at FROM screenings WHERE user_hash = ? ORDER BY created_at DESC LIMIT 10', (user_hash,))
-    screenings = c.fetchall()
-    
-    # Get resource completions
-    c.execute('SELECT COUNT(*) FROM resource_completions WHERE user_hash = ?', (user_hash,))
-    resource_count = c.fetchone()[0]
-    
-    conn.close()
-    
-    if not user_result:
-        user_data = {'total_points': 0, 'badges': []}
-    else:
-        user_data = {
-            'total_points': user_result[0],
-            'badges': json.loads(user_result[1])
-        }
+    # Get resource completions with error handling
+    resource_count = 0
+    try:
+        count_result = execute_db_query(
+            'SELECT COUNT(*) FROM resource_completions WHERE user_hash = ?',
+            params=(user_hash,),
+            fetch_one=True
+        )
+        resource_count = count_result[0] if count_result else 0
+    except Exception as e:
+        logger.error(f"Failed to get resource completion count for progress page: {e}")
     
     # Generate badges HTML
     badges_html = ''
@@ -2479,7 +2692,7 @@ def progress():
     
     # Generate screenings HTML
     screenings_html = ''
-    if screenings:
+    if screenings and isinstance(screenings, list):
         for screening in screenings:
             date = datetime.datetime.strptime(screening[3], '%Y-%m-%d %H:%M:%S').strftime('%B %d, %Y')
             screenings_html += f'''
@@ -2514,7 +2727,7 @@ def progress():
                 </div>
                 <div class="card-body">
                     <ul class="list-unstyled">
-                        <li class="mb-2"><i class="fas fa-clipboard-check text-primary"></i> <strong>{len(screenings)}</strong> Screenings completed</li>
+                        <li class="mb-2"><i class="fas fa-clipboard-check text-primary"></i> <strong>{len(screenings) if isinstance(screenings, list) else 0}</strong> Screenings completed</li>
                         <li class="mb-2"><i class="fas fa-book text-success"></i> <strong>{resource_count}</strong> Resources completed</li>
                         <li class="mb-2"><i class="fas fa-award text-warning"></i> <strong>{len(user_data['badges'])}</strong> Badges earned</li>
                     </ul>
