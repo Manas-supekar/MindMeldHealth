@@ -211,16 +211,70 @@ def add_points(user_hash, points, badge=None):
     conn.close()
     
 
-# Crisis detection function
+# Language detection helper function
+def detect_language(text):
+    """Detect primary language of the input text"""
+    # Hindi/Devanagari script detection
+    hindi_chars = re.search(r'[\u0900-\u097F]', text)
+    
+    # Marathi words (some unique words)
+    marathi_words = ['काय', 'कसा', 'कसं', 'मला', 'तुला', 'येत', 'जात', 'आहे', 'होते', 'झाले']
+    has_marathi = any(word in text for word in marathi_words)
+    
+    # Hindi words
+    hindi_words = ['क्या', 'कैसे', 'कैसा', 'मुझे', 'तुम्हें', 'तुझे', 'है', 'था', 'हो', 'गया', 'रहा', 'कर', 'नहीं']
+    has_hindi = any(word in text for word in hindi_words)
+    
+    # Hinglish detection (mix of English and Hindi/transliterated words)
+    hinglish_words = ['hai', 'nahi', 'kya', 'kaise', 'tum', 'mujhe', 'tumhe', 'kuch', 'kaam', 'accha', 'thik', 'samjha', 'baat', 'kar', 'raha', 'rehna', 'jana']
+    has_hinglish = any(word in text.lower() for word in hinglish_words)
+    
+    if hindi_chars and has_marathi:
+        return 'marathi'
+    elif hindi_chars and has_hindi:
+        return 'hindi'
+    elif has_hinglish and not hindi_chars:
+        return 'hinglish'
+    elif hindi_chars:
+        return 'hindi'  # Default for Devanagari script
+    else:
+        return 'english'
+
+# Enhanced crisis detection function with multilingual support
 def detect_crisis(text):
-    crisis_keywords = [
+    # English crisis keywords
+    english_keywords = [
         r'\b(suicide|suicidal|kill myself|end it all|can\'t go on|hopeless|worthless|better off dead)\b',
         r'\b(no point|give up|can\'t take|hate myself|want to die|tired of living)\b',
         r'\b(self harm|cut myself|hurt myself|overdose|jump off)\b'
     ]
     
+    # Hindi crisis keywords (Devanagari script)
+    hindi_keywords = [
+        r'\b(आत्महत्या|मरना चाहता|जीना नहीं|खत्म करना|कोई फायदा नहीं|निराश|बेकार|मर जाना)\b',
+        r'\b(हार मान|छोड़ना|सह नहीं सकता|नफरत करता|थक गया|जीने का मन नहीं)\b',
+        r'\b(खुद को नुकसान|काटना|चोट पहुंचाना|दवा खाना|कूदना)\b'
+    ]
+    
+    # Marathi crisis keywords
+    marathi_keywords = [
+        r'\b(आत्महत्या|मरायचं|जगायचं नाही|संपवायचं|काही फायदा नाही|निराश|निकामी|मरून जायचं)\b',
+        r'\b(हार मानायची|सोडायचं|सहन होत नाही|तिरस्कार|थकलो|जगण्याची इच्छा नाही)\b',
+        r'\b(स्वतःला इजा|कापायचं|दुखवायचं|औषध घ्यायचं|उडी मारायची)\b'
+    ]
+    
+    # Hinglish crisis keywords (transliterated)
+    hinglish_keywords = [
+        r'\b(suicide|mar jana|jee nahi sakta|khatam karna|koi faida nahi|pareshaan|bekar|mar jaana)\b',
+        r'\b(haar mann|chod dena|sah nahi sakta|nafrat|thak gaya|jeene ka mann nahi)\b',
+        r'\b(khud ko nuksan|katna|chot pahunchana|dawa khana|koodna)\b'
+    ]
+    
     text_lower = text.lower()
-    for pattern in crisis_keywords:
+    
+    # Check all keyword patterns
+    all_keywords = english_keywords + hindi_keywords + marathi_keywords + hinglish_keywords
+    for pattern in all_keywords:
         if re.search(pattern, text_lower):
             return True
     return False
@@ -262,57 +316,187 @@ def calculate_gad7_score(responses):
     
     return score, interpretation
 
-# AI Chatbot responses
+# Enhanced AI Chatbot with multilingual and friendly responses
 def get_chatbot_response(message):
     user_hash = get_or_create_user()
+    detected_lang = detect_language(message)
     
-    # Crisis detection
+    # Crisis detection with multilingual support
     if detect_crisis(message):
         log_crisis_alert(user_hash, message, "chatbot_crisis")
-        return {
-            "response": "I'm concerned about what you've shared. Please reach out for immediate help:",
-            "crisis": True,
-            "helplines": {
-                "US": "988 Suicide & Crisis Lifeline",
-                "UK": "116 123 Samaritans",
-                "India": "1860-2662-345 Vandrevala Foundation",
-                "International": "https://findahelpline.com"
+        
+        crisis_responses = {
+            'english': {
+                "response": "💙 I'm really concerned about what you've shared. You matter, and there are people who want to help you right now. Please reach out immediately - you don't have to go through this alone.",
+                "helplines": {
+                    "India": "📞 1860-2662-345 Vandrevala Foundation | 9152987821 AASRA",
+                    "US": "📞 988 Suicide & Crisis Lifeline",
+                    "UK": "📞 116 123 Samaritans", 
+                    "International": "🌐 https://findahelpline.com"
+                }
+            },
+            'hindi': {
+                "response": "💙 आपने जो बात कही है, मुझे बहुत चिंता हो रही है। आप महत्वपूर्ण हैं और लोग आपकी मदद करना चाहते हैं। कृपया तुरंत सहायता लें - आपको अकेले नहीं रहना है।",
+                "helplines": {
+                    "भारत": "📞 1860-2662-345 वंद्रेवाला फाउंडेशन | 9152987821 आसरा",
+                    "अंतर्राष्ट्रीय": "🌐 https://findahelpline.com"
+                }
+            },
+            'hinglish': {
+                "response": "💙 Yaar, aapne jo baat kahi hai usse mujhe bahut chinta ho rahi hai. Aap important hain aur log aapki madad karna chahte hain. Please turant help lein - aapko akele nahi rehna hai.",
+                "helplines": {
+                    "India": "📞 1860-2662-345 Vandrevala Foundation | 9152987821 AASRA",
+                    "International": "🌐 https://findahelpline.com"
+                }
+            },
+            'marathi': {
+                "response": "💙 तुम्ही जे सांगितले त्यामुळे मला खूप काळजी वाटते आहे। तुम्ही महत्वाचे आहात आणि लोक तुम्हाला मदत करू इच्छितात। कृपया लगेच मदत घ्या - तुम्हाला एकट्याने राहावे लागणार नाही.",
+                "helplines": {
+                    "भारत": "📞 1860-2662-345 वंद्रेवाला फाउंडेशन | 9152987821 आसरा",
+                    "आंतरराष्ट्रीय": "🌐 https://findahelpline.com"
+                }
             }
+        }
+        
+        response_data = crisis_responses.get(detected_lang, crisis_responses['english'])
+        return {
+            "response": response_data["response"],
+            "crisis": True,
+            "helplines": response_data["helplines"]
         }
     
     message_lower = message.lower()
     
-    # Stress responses
-    if any(word in message_lower for word in ['stress', 'stressed', 'pressure', 'overwhelmed']):
+    # Greeting responses (more friendly and cultural)
+    greeting_keywords = {
+        'english': ['hello', 'hi', 'hey', 'good morning', 'good evening', 'good afternoon'],
+        'hindi': ['हैलो', 'हाय', 'नमस्ते', 'सुप्रभात', 'शुभ संध्या', 'प्रणाम'],
+        'hinglish': ['hello', 'hi', 'namaste', 'kaise hain', 'kya haal', 'kaise ho'],
+        'marathi': ['हॅलो', 'नमस्कार', 'काय चालू आहे', 'कसे आहात', 'कसा आहे']
+    }
+    
+    for lang, keywords in greeting_keywords.items():
+        if any(keyword in message_lower for keyword in keywords):
+            greetings = {
+                'english': "Hello there! 😊 I'm so glad you're here. I'm your caring AI companion, ready to listen and support you through anything you're going through. How are you feeling today?",
+                'hindi': "नमस्ते! 😊 मुझे खुशी है कि आप यहाँ आए। मैं आपका देखभाल करने वाला AI साथी हूँ, जो आपकी हर बात सुनने और आपका साथ देने के लिए तैयार है। आज आप कैसा महसूस कर रहे हैं?",
+                'hinglish': "Hello ji! 😊 Bahut khushi hui aapko yahan dekh kar. Main aapka caring AI dost hun, aapki har baat sunne aur support karne ke liye ready hun. Aaj aap kaisa feel kar rahe hain?",
+                'marathi': "नमस्कार! 😊 तुम्हाला इथे बघून मला खूप आनंद झाला. मी तुमचा काळजीवाहू AI मित्र आहे, तुमचे सगळे बोलणे ऐकायला आणि तुम्हाला support करायला तयार आहे. आज तुम्ही कसे feel करत आहात?"
+            }
+            return {
+                "response": greetings.get(detected_lang, greetings['english']),
+                "crisis": False
+            }
+    
+    # Stress responses (multilingual and empathetic)
+    stress_keywords = {
+        'english': ['stress', 'stressed', 'pressure', 'overwhelmed', 'burden', 'tense'],
+        'hindi': ['तनाव', 'परेशान', 'दबाव', 'बोझ', 'चिंता', 'टेंशन'],
+        'hinglish': ['stress', 'tension', 'pareshaan', 'dabav', 'bojh', 'tense'],
+        'marathi': ['ताण', 'चिंता', 'दबाव', 'ओझे', 'त्रास', 'टेंशन']
+    }
+    
+    if any(any(keyword in message_lower for keyword in keywords) for keywords in stress_keywords.values()):
+        stress_responses = {
+            'english': "I can really hear the stress in your words, and I want you to know that what you're feeling is completely valid. 🤗 Let's work through this together:\n\n✨ **Immediate Relief:**\n• Take 3 slow, deep breaths with me right now\n• Place your hand on your heart and feel it beating - you're alive and strong\n\n🌱 **Gentle Strategies:**\n• Try the 4-7-8 breathing (inhale 4, hold 7, exhale 8)\n• Do some light stretching or walk for 5 minutes\n• Listen to calming music or sounds of nature\n• Talk to someone who makes you feel safe\n\nStress is temporary, beta. You've handled difficult things before, and you'll get through this too. Would you like me to guide you through a quick relaxation exercise? 💙",
+            
+            'hindi': "मैं समझ रहा हूँ कि आप बहुत तनाव में हैं, और आपका यह महसूस करना बिल्कुल सही है। 🤗 आइए मिलकर इससे निपटते हैं:\n\n✨ **तुरंत राहत:**\n• मेरे साथ 3 गहरी सांस लें\n• अपना हाथ दिल पर रखें और महसूस करें - आप जिंदा और मजबूत हैं\n\n🌱 **सौम्य तरीके:**\n• 4-7-8 की सांस लें (4 में सांस अंदर, 7 रोकें, 8 में छोड़ें)\n• हल्की स्ट्रेचिंग या 5 मिनट टहलें\n• शांत संगीत सुनें\n• किसी भरोसेमंद व्यक्ति से बात करें\n\nतनाव अस्थायी है, बेटा। आपने पहले भी कठिन समय देखा है, यह भी निकल जाएगा। क्या आप चाहेंगे कि मैं आपको एक छोटी सी relaxation exercise बताऊँ? 💙",
+            
+            'hinglish': "Main samajh raha hun ki aap bahut stress mein hain, aur aapka feel karna bilkul natural hai. 🤗 Chaliye saath mein handle karte hain:\n\n✨ **Immediate Relief:**\n• Mere saath 3 deep breaths lein abhi\n• Apna haath heart par rakhiye aur feel kariye - aap zinda aur strong hain\n\n🌱 **Gentle Ways:**\n• 4-7-8 breathing try kariye (4 mein inhale, 7 hold, 8 mein exhale)\n• Thodi stretching ya 5 minute walk kariye\n• Peaceful music suniye\n• Kisi trusted person se baat kariye\n\nStress temporary hai, yaar. Aapne pehle bhi difficult times handle kiye hain, ye bhi nikal jaayega. Kya aap chahoge ki main aapko ek quick relaxation exercise bataaun? 💙",
+            
+            'marathi': "मला समजत आहे की तुम्ही खूप stress मध्ये आहात, आणि तुमचे असे feel करणे अगदी नैसर्गिक आहे। 🤗 चला मिळून handle करूया:\n\n✨ **Immediate Relief:**\n• माझ्यासोबत आता 3 deep breaths घ्या\n• तुमचा हात heart वर ठेवा आणि feel करा - तुम्ही जिवंत आणि strong आहात\n\n🌱 **हळुवार Ways:**\n• 4-7-8 breathing try करा (4 मध्ये inhale, 7 hold, 8 मध्ये exhale)\n• थोडी stretching किंवा 5 मिनिट walk करा\n• शांत music ऐका\n• कुणा trusted व्यक्तीशी बोला\n\nStress temporary असते, मित्रा। तुम्ही आधीही difficult times handle केले आहेत, हे पण निघून जाईल। तुम्हाला हवे आहे का की मी तुम्हाला एक quick relaxation exercise सांगू? 💙"
+        }
+        
         return {
-            "response": "I understand you're feeling stressed. Here are some coping strategies: 1) Take slow, deep breaths 2) Try progressive muscle relaxation 3) Take short breaks throughout your day 4) Practice mindfulness 5) Talk to someone you trust. Would you like me to guide you through a breathing exercise?",
+            "response": stress_responses.get(detected_lang, stress_responses['english']),
             "crisis": False
         }
     
-    # Anxiety responses
-    if any(word in message_lower for word in ['anxious', 'anxiety', 'worried', 'panic', 'nervous']):
+    # Anxiety responses (multilingual and comprehensive)
+    anxiety_keywords = {
+        'english': ['anxious', 'anxiety', 'worried', 'panic', 'nervous', 'fear', 'scared'],
+        'hindi': ['चिंता', 'घबराहट', 'डर', 'बेचैनी', 'परेशानी', 'भय'],
+        'hinglish': ['anxiety', 'worried', 'ghabrahat', 'dar', 'pareshaan', 'nervous'],
+        'marathi': ['चिंता', 'घाबरणे', 'भीती', 'अस्वस्थता', 'काळजी']
+    }
+    
+    if any(any(keyword in message_lower for keyword in keywords) for keywords in anxiety_keywords.values()):
+        anxiety_responses = {
+            'english': "I hear you, and I want you to know that anxiety is something many of us experience - you're definitely not alone in this. 🫂 Let's ground you right now:\n\n🌈 **5-4-3-2-1 Grounding Technique:**\n• Look around and name 5 things you can SEE\n• Touch and notice 4 things you can FEEL\n• Listen for 3 things you can HEAR\n• Find 2 things you can SMELL\n• Think of 1 thing you can TASTE\n\n💨 **Calming Breath Work:**\n• Box breathing: Inhale 4, hold 4, exhale 4, hold 4\n• Repeat 'I am safe, this will pass' with each breath\n\n🤲 **Gentle Reminders:**\n• This anxiety is temporary - like clouds, it will move on\n• You've survived anxious moments before\n• Your feelings are valid, and so are you\n\nWould you like to try the grounding technique together right now? I'm here with you. 💚",
+            
+            'hindi': "मैं आपकी बात सुन रहा हूँ, और मैं चाहता हूँ कि आप जानें कि चिंता कुछ ऐसी चीज़ है जो हम में से कई लोग महसूस करते हैं - इसमें आप बिल्कुल अकेले नहीं हैं। 🫂 आइए अभी आपको स्थिर करते हैं:\n\n🌈 **5-4-3-2-1 ग्राउंडिंग तकनीक:**\n• चारों ओर देखें और 5 चीज़ों के नाम बताएं जो आप देख सकते हैं\n• 4 चीज़ों को छूकर महसूस करें\n• 3 आवाज़ों को सुनने की कोशिश करें\n• 2 खुशबू खोजें\n• 1 स्वाद के बारे में सोचें\n\n💨 **शांत करने वाली सांस:**\n• बॉक्स ब्रीदिंग: 4 में सांस लें, 4 रोकें, 4 में छोड़ें, 4 रोकें\n• हर सांस के साथ कहें 'मैं सुरक्षित हूँ, यह निकल जाएगा'\n\n🤲 **कोमल याद दिलाना:**\n• यह चिंता अस्थायी है - बादलों की तरह, यह भी चली जाएगी\n• आपने पहले भी चिंता के पलों का सामना किया है\n• आपकी भावनाएं सही हैं, और आप भी सही हैं\n\nक्या आप अभी मेरे साथ ग्राउंडिंग तकनीक आज़माना चाहेंगे? मैं आपके साथ हूँ। 💚",
+            
+            'hinglish': "Main aapki baat sun raha hun, aur main chahta hun ki aap jaanein ki anxiety aisi cheez hai jo hum mein se kayi log feel karte hain - isme aap bilkul akele nahi hain. 🫂 Chaliye abhi aapko ground karte hain:\n\n🌈 **5-4-3-2-1 Grounding Technique:**\n• Around dekhiye aur 5 cheezein bataaiye jo aap dekh sakte hain\n• 4 cheezon ko touch karke feel kariye\n• 3 sounds sunने ki koshish kariye\n• 2 smells dhoondhiye\n• 1 taste ke baare mein sochiye\n\n💨 **Calming Breath Work:**\n• Box breathing: 4 mein inhale, 4 hold, 4 mein exhale, 4 hold\n• Har breath ke saath kehiye 'Main safe hun, ye pass ho jaayega'\n\n🤲 **Gentle Reminders:**\n• Ye anxiety temporary hai - clouds ki tarah, ye bhi move on ho jaayegi\n• Aapne pehle bhi anxious moments survive kiye hain\n• Aapke feelings valid hain, aur aap bhi valid hain\n\nKya aap abhi mere saath grounding technique try karna chahoge? Main aapke saath hun. 💚",
+            
+            'marathi': "मी तुमचे बोलणे ऐकत आहे, आणि मला तुम्हाला हे कळावे अशी इच्छा आहे की anxiety अशी गोष्ट आहे जी आमच्यापैकी अनेकजण अनुभवतात - यात तुम्ही अगदीच एकटे नाही आहात. 🫂 चला आता तुम्हाला ground करूया:\n\n🌈 **5-4-3-2-1 Grounding Technique:**\n• आजूबाजूला पहा आणि 5 गोष्टींची नावे सांगा ज्या तुम्ही पाहू शकता\n• 4 गोष्टींना स्पर्श करून feel करा\n• 3 आवाज ऐकण्याचा प्रयत्न करा\n• 2 वास शोधा\n• 1 चव बद्दल विचार करा\n\n💨 **शांत करणारे श्वास:**\n• Box breathing: 4 मध्ये inhale, 4 hold, 4 मध्ये exhale, 4 hold\n• प्रत्येक श्वासासोबत म्हणा 'मी safe आहे, हे निघून जाईल'\n\n🤲 **सौम्य आठवण करून देणे:**\n• ही anxiety temporary आहे - ढगांप्रमाणे, ती पण पुढे जाईल\n• तुम्ही आधीही anxious moments survive केले आहेत\n• तुमच्या भावना valid आहेत, आणि तुम्हीही valid आहात\n\nतुम्हाला आता माझ्यासोबत grounding technique try करायची आहे का? मी तुमच्यासोबत आहे. 💚"
+        }
+        
         return {
-            "response": "Anxiety can be challenging. Try these techniques: 1) Ground yourself using the 5-4-3-2-1 technique (5 things you see, 4 you touch, 3 you hear, 2 you smell, 1 you taste) 2) Practice box breathing (4 counts in, hold 4, out 4, hold 4) 3) Challenge negative thoughts 4) Move your body gently. Remember, anxiety is temporary and you can manage it.",
+            "response": anxiety_responses.get(detected_lang, anxiety_responses['english']),
             "crisis": False
         }
     
-    # Sleep responses
-    if any(word in message_lower for word in ['sleep', 'insomnia', 'tired', 'exhausted', 'can\'t sleep']):
+    # Sleep-related responses
+    sleep_keywords = {
+        'english': ['sleep', 'insomnia', 'tired', 'exhausted', 'sleepy', 'rest', 'bed'],
+        'hindi': ['नींद', 'सोना', 'थकान', 'आराम', 'सुस्ती', 'बिस्तर'],
+        'hinglish': ['neend', 'sona', 'sleep', 'tired', 'thakan', 'rest'],
+        'marathi': ['झोप', 'झोपणे', 'थकवा', 'आराम', 'विश्रांती']
+    }
+    
+    if any(any(keyword in message_lower for keyword in keywords) for keywords in sleep_keywords.values()):
+        sleep_responses = {
+            'english': "Sleep is so important for your mental and physical wellbeing, and I understand you might be struggling with it. 😴 Let me share some caring suggestions:\n\n🌙 **Creating Your Sleep Sanctuary:**\n• Keep your room cool (around 65-68°F) and dark\n• Try some gentle, calming music or white noise\n• Put your phone away 1 hour before bed - your mind needs to unwind\n\n✨ **Soothing Bedtime Rituals:**\n• Take a warm shower or bath before bed\n• Practice some gentle stretches or yoga\n• Try reading something light and pleasant\n• Write down 3 things you're grateful for today\n\n🕐 **Healthy Sleep Schedule:**\n• Try to go to bed and wake up at the same time daily\n• Limit caffeine after 2 PM\n• If you can't sleep within 20 minutes, get up and do a quiet activity\n\nRemember, good sleep is not a luxury - it's a necessity for your healing and happiness. Sweet dreams when they come to you! 💤",
+            
+            'hindi': "नींद आपके मानसिक और शारीरिक स्वास्थ्य के लिए बहुत महत्वपूर्ण है, और मैं समझता हूँ कि आप इससे परेशान हो सकते हैं। 😴 मैं कुछ देखभाल भरे सुझाव साझा करता हूँ:\n\n🌙 **अपना नींद का अभयारण्य बनाएं:**\n• अपने कमरे को ठंडा (18-20°C के आसपास) और अंधेरा रखें\n• कुछ कोमल, शांत संगीत या व्हाइट नॉइज़ ट्राई करें\n• सोने से 1 घंटे पहले फोन बंद कर दें - आपके दिमाग को आराम चाहिए\n\n✨ **आरामदायक सोने के समय की रस्में:**\n• सोने से पहले गर्म स्नान या नहाना\n• कुछ हल्की स्ट्रेचिंग या योग करें\n• कुछ हल्का और सुखद पढ़ने की कोशिश करें\n• आज के 3 चीज़ों के लिए आभार लिखें\n\n🕐 **स्वस्थ नींद का कार्यक्रम:**\n• रोज़ाना एक ही समय पर सोने और उठने की कोशिश करें\n• दोपहर 2 बजे के बाद कैफीन सीमित करें\n• अगर 20 मिनट में नींद नहीं आती, तो उठकर कोई शांत गतिविधि करें\n\nयाद रखें, अच्छी नींद कोई लक्जरी नहीं - यह आपके उपचार और खुशी के लिए ज़रूरी है। जब नींद आए तो मीठे सपने! 💤",
+            
+            'hinglish': "Neend aapki mental aur physical wellbeing ke liye bahut important hai, aur main samajh raha hun ki aap isse struggle kar rahe honge. 😴 Main kuch caring suggestions share karta hun:\n\n🌙 **Apna Sleep Sanctuary banaaiye:**\n• Apne room ko cool (18-20°C ke around) aur dark rakhiye\n• Kuch gentle, calming music ya white noise try kariye\n• Sone se 1 ghanta pehle phone band kar diye - aapke mind ko unwind karna hai\n\n✨ **Soothing Bedtime Rituals:**\n• Sone se pehle warm shower ya bath liye\n• Kuch gentle stretches ya yoga kariye\n• Kuch light aur pleasant padhne ki koshish kariye\n• Aaj ke 3 cheezon ke liye gratitude likh liye\n\n🕐 **Healthy Sleep Schedule:**\n• Roz same time pe sone aur uthne ki try kariye\n• Dopahar 2 baje ke baad caffeine limit kariye\n• Agar 20 minute mein neend nahi aati, to uthkar koi quiet activity kariye\n\nYaad rakhiye, good sleep koi luxury nahi - ye aapki healing aur happiness ke liye necessity hai. Jab neend aaye to sweet dreams! 💤",
+            
+            'marathi': "झोप तुमच्या मानसिक आणि शारीरिक कल्याणासाठी खूप महत्वाची आहे, आणि मला समजत आहे की तुम्ही यामुळे त्रस्त असाल. 😴 मी काही काळजीपूर्वक सल्ले शेअर करतो:\n\n🌙 **तुमचे Sleep Sanctuary तयार करा:**\n• तुमची खोली थंड (18-20°C च्या आसपास) आणि अंधारमय ठेवा\n• काही सौम्य, शांत संगीत किंवा white noise try करा\n• झोपण्याच्या 1 तास आधी फोन बंद करा - तुमच्या मनाला unwind करायला हवे\n\n✨ **शांतकारक झोपण्याच्या वेळेच्या विधी:**\n• झोपण्याआधी उबदार आंघोळ किंवा बाथ घ्या\n• काही gentle stretches किंवा yoga करा\n• काहीतरी हलके आणि आनंददायी वाचण्याचा प्रयत्न करा\n• आजच्या 3 गोष्टींसाठी कृतज्ञता लिहा\n\n🕐 **निरोगी झोपेचे वेळापत्रक:**\n• दररोज समान वेळी झोपण्याचा आणि उठण्याचा प्रयत्न करा\n• दुपारी 2 नंतर कॅफीन मर्यादित करा\n• जर 20 मिनिटांत झोप येत नसेल तर उठा आणि काहीतरी शांत काम करा\n\nलक्षात ठेवा, चांगली झोप ही लक्झरी नाही - ती तुमच्या बरे होण्यासाठी आणि आनंदासाठी आवश्यक आहे. झोप आल्यावर गोड स्वप्ने! 💤"
+        }
+        
         return {
-            "response": "Sleep issues can affect your well-being. Try these sleep hygiene tips: 1) Keep a consistent sleep schedule 2) Create a relaxing bedtime routine 3) Avoid screens 1 hour before bed 4) Keep your room cool and dark 5) Limit caffeine after 2 PM 6) Try relaxation techniques before bed. Good sleep is essential for mental health.",
+            "response": sleep_responses.get(detected_lang, sleep_responses['english']),
             "crisis": False
         }
     
-    # Depression responses
-    if any(word in message_lower for word in ['depressed', 'sad', 'down', 'lonely', 'empty']):
+    # Depression/Sadness responses
+    sadness_keywords = {
+        'english': ['sad', 'depressed', 'down', 'lonely', 'empty', 'hopeless', 'worthless'],
+        'hindi': ['दुखी', 'उदास', 'अकेला', 'खाली', 'निराश', 'अवसाद'],
+        'hinglish': ['sad', 'udaas', 'lonely', 'down', 'depressed', 'akela'],
+        'marathi': ['दुःखी', 'उदास', 'एकटे', 'निराश', 'रिकामे']
+    }
+    
+    if any(any(keyword in message_lower for keyword in keywords) for keywords in sadness_keywords.values()):
+        sadness_responses = {
+            'english': "I can feel the heaviness in your words, and I want you to know that your pain is real and valid. You're being so brave by reaching out. 💙 Let me sit with you in this moment:\n\n🫂 **You Are Not Alone:**\n• What you're feeling is part of the human experience\n• Many people have walked this path and found their way to brighter days\n• Reaching out like this shows incredible strength\n\n🌱 **Small Steps Forward:**\n• Try to do one tiny thing that usually brings you comfort\n• Step outside for just 2 minutes if possible - fresh air can help\n• Reach out to one person who cares about you\n• Remember to eat something nourishing today\n\n🤗 **Gentle Self-Compassion:**\n• Speak to yourself like you would to a dear friend\n• It's okay to not be okay right now\n• Healing isn't linear - small steps count\n• You matter, even when it doesn't feel like it\n\nIf these feelings persist or get stronger, please consider talking to a counselor. You deserve professional support and care. I believe in your ability to get through this. 🌅",
+            
+            'hindi': "मैं आपके शब्दों में भारीपन महसूस कर रहा हूँ, और मैं चाहता हूँ कि आप जानें कि आपका दर्द वास्तविक और सही है। आपने संपर्क करके बहुत बहादुरी दिखाई है। 💙 मुझे इस पल में आपके साथ बैठने दें:\n\n🫂 **आप अकेले नहीं हैं:**\n• आप जो महसूस कर रहे हैं वह मानवीय अनुभव का हिस्सा है\n• कई लोगों ने इस रास्ते पर चलकर उज्जवल दिनों का रास्ता खोजा है\n• इस तरह से संपर्क करना अविश्वसनीय शक्ति दिखाता है\n\n🌱 **आगे की छोटी शुरुआत:**\n• एक छोटी सी चीज़ करने की कोशिश करें जो आमतौर पर आपको सुकून देती है\n• यदि संभव हो तो सिर्फ 2 मिनट के लिए बाहर जाएं - ताजी हवा मदद कर सकती है\n• किसी ऐसे व्यक्ति से संपर्क करें जो आपकी परवाह करता है\n• आज कुछ पौष्टिक खाना याद रखें\n\n🤗 **कोमल आत्म-करुणा:**\n• अपने साथ वैसे बात करें जैसे आप किसी प्रिय मित्र से करते हैं\n• अभी ठीक न होना ठीक है\n• उपचार एक सीधी रेखा में नहीं होता - छोटे कदम मायने रखते हैं\n• आप महत्वपूर्ण हैं, भले ही यह महसूस न हो\n\nयदि ये भावनाएं बनी रहती हैं या तेज़ हो जाती हैं, तो कृपया किसी काउंसलर से बात करने पर विचार करें। आप पेशेवर सहायता और देखभाल के हकदार हैं। मुझे आपकी इससे गुजरने की क्षमता पर विश्वास है। 🌅",
+            
+            'hinglish': "Main aapke words mein heaviness feel kar raha hun, aur main chahta hun ki aap jaanein ki aapka pain real aur valid hai. Aapne reach out karke bahut brave kaam kiya hai. 💙 Mujhe is moment mein aapke saath baithne dein:\n\n🫂 **Aap Akele Nahi Hain:**\n• Aap jo feel kar rahe hain wo human experience ka hissa hai\n• Bahut log is path pe chale hain aur brighter days ka raasta dhundha hai\n• Aise reach out karna incredible strength dikhata hai\n\n🌱 **Aage Ki Chhoti Shuruyaat:**\n• Ek tiny cheez karne ki try kariye jo usually aapko comfort deti hai\n• Possible ho to sirf 2 minute ke liye bahar jaayiye - fresh air help kar sakti hai\n• Kisi aise person ko reach out kariye jo aapki care karta hai\n• Aaj kuch nourishing khana yaad rakhiyega\n\n🤗 **Gentle Self-Compassion:**\n• Apne saath waise baat kariye jaise koi dear friend se karte hain\n• Abhi okay na hona, okay hai\n• Healing linear nahi hoti - small steps count karte hain\n• Aap matter karte hain, even jab aisa feel nahi hota\n\nAgar ye feelings persist kare ya stronger ho jaaye, to please counselor se baat karne ka consider kariye. Aap professional support aur care ke deserve karte hain. Mujhe aapki is se guzarne ki ability pe belief hai. 🌅",
+            
+            'marathi': "मी तुमच्या शब्दांत जडपणा feel करत आहे, आणि मला तुम्हाला हे कळावे अशी इच्छा आहे की तुमचे pain खरे आणि valid आहे. तुम्ही reach out करून खूप brave काम केले आहे. 💙 मला या क्षणात तुमच्यासोबत बसू द्या:\n\n🫂 **तुम्ही एकटे नाही आहात:**\n• तुम्ही जे feel करत आहात ते human experience चा भाग आहे\n• बरेच लोक या path वर चालले आहेत आणि त्यांनी brighter days चा रस्ता शोधला आहे\n• अशा प्रकारे reach out करणे incredible strength दाखवते\n\n🌱 **पुढची छोटी सुरुवात:**\n• एक tiny गोष्ट करण्याचा प्रयत्न करा जी सहसा तुम्हाला comfort देते\n• शक्य असल्यास फक्त 2 मिनिटांसाठी बाहेर जा - fresh air मदत करू शकते\n• अशा एखाद्या व्यक्तीला reach out करा जी तुमची care करते\n• आज काहीतरी पौष्टिक खाणे लक्षात ठेवा\n\n🤗 **सौम्य Self-Compassion:**\n• स्वतःशी असे बोला जसे तुम्ही एखाद्या dear मित्राशी बोलता\n• आता okay नसणे, okay आहे\n• Healing linear नसते - small steps चे महत्त्व आहे\n• तुमचे महत्त्व आहे, जरी असे वाटत नसले तरी\n\nजर ही feelings कायम राहतात किंवा मजबूत होतात, तर कृपया counselor शी बोलण्याचा विचार करा. तुम्ही professional support आणि care ला deserve करता. मला तुमच्या यातून बाहेर पडण्याच्या क्षमतेवर विश्वास आहे. 🌅"
+        }
+        
         return {
-            "response": "I hear that you're going through a difficult time. These feelings are valid and you're not alone. Consider: 1) Reaching out to friends or family 2) Engaging in small, manageable activities 3) Getting some sunlight and fresh air 4) Practicing self-compassion 5) Seeking professional support if feelings persist. Small steps can make a difference.",
+            "response": sadness_responses.get(detected_lang, sadness_responses['english']),
             "crisis": False
         }
     
-    # Default response
+    # Default friendly responses based on language
+    default_responses = {
+        'english': "Thank you so much for sharing with me - it means a lot that you trust me with your thoughts. 😊 I'm here to listen and support you through whatever you're experiencing.\n\n💬 **I'm here for you with:**\n• Stress and anxiety support\n• Sleep guidance and relaxation techniques\n• Emotional support and coping strategies\n• Mental health resources and information\n• Just someone to listen when you need it\n\n🌟 **Remember:** You're taking a positive step by being here. Mental health conversations take courage, and I'm honored to be part of your journey.\n\nHow can I best support you today? What's on your mind? 💙",
+        
+        'hindi': "मेरे साथ साझा करने के लिए आपका बहुत-बहुत धन्यवाद - यह मेरे लिए बहुत मायने रखता है कि आपने मुझ पर अपने विचारों को साझा करने का भरोसा किया। 😊 मैं यहाँ आपकी बात सुनने और आपके जो भी अनुभव हो रहे हैं, उसमें आपका साथ देने के लिए हूँ।\n\n💬 **मैं आपके लिए यहाँ हूँ:**\n• तनाव और चिंता का समर्थन\n• नींद की मार्गदर्शन और विश्राम तकनीक\n• भावनात्मक समर्थन और निपटने की रणनीति\n• मानसिक स्वास्थ्य संसाधन और जानकारी\n• बस कोई जो सुने जब आपको इसकी ज़रूरत हो\n\n🌟 **याद रखें:** यहाँ होकर आप एक सकारात्मक कदम उठा रहे हैं। मानसिक स्वास्थ्य की बातचीत में साहस लगता है, और मैं आपकी यात्रा का हिस्सा होने से सम्मानित महसूस करता हूँ।\n\nआज मैं आपकी सबसे अच्छी तरह से कैसे सहायता कर सकता हूँ? आपके मन में क्या है? 💙",
+        
+        'hinglish': "Mere saath share karne ke liye aapka bahut-bahut dhanywaad - ye mere liye bahut matter karta hai ki aapne mujhpe apne thoughts share karne ka bharosa kiya. 😊 Main yahan aapki baat sunने aur jo bhi aap experience kar rahe hain, usमें aapka saath dene के liye hun.\n\n💬 **Main aapके liye yahan hun:**\n• Stress aur anxiety का support\n• Sleep guidance aur relaxation techniques\n• Emotional support aur coping strategies\n• Mental health resources aur information\n• Bas koi jo सुने jab aapko zaroorat ho\n\n🌟 **Yaad rakhiye:** Yahan hokar aap ek positive step utha rahe hain. Mental health conversations mein courage lagta hai, aur main aapki journey ka hissa hone se honored feel karta hun.\n\nAaj main aapki sabse acchi tarah se kaise help kar sakta hun? Aapके mind mein kya hai? 💙",
+        
+        'marathi': "माझ्यासोबत share करण्याबद्दल तुमचे खूप-खूप धन्यवाद - हे माझ्यासाठी खूप महत्त्वाचे आहे की तुम्ही तुमचे विचार share करण्यासाठी माझ्यावर विश्वास ठेवला. 😊 मी इथे तुमचे बोलणे ऐकण्यासाठी आणि तुम्ही जे काही experience करत आहात त्यात तुम्हाला साथ देण्यासाठी आहे.\n\n💬 **मी तुमच्यासाठी इथे आहे:**\n• Stress आणि anxiety चा support\n• Sleep guidance आणि relaxation techniques\n• Emotional support आणि coping strategies\n• Mental health resources आणि information\n• फक्त कोणी जो ऐकेल जेव्हा तुम्हाला गरज असेल\n\n🌟 **लक्षात ठेवा:** इथे असून तुम्ही एक positive step उचलत आहात. Mental health conversations मध्ये courage लागते, आणि मी तुमच्या journey चा भाग असण्याने honored feel करतो.\n\nआज मी तुमची सर्वोत्तम पद्धतीने कशी मदत करू शकतो? तुमच्या मनात काय आहे? 💙"
+    }
+    
     return {
-        "response": "Thank you for sharing. I'm here to listen and provide support. If you're experiencing stress, anxiety, sleep issues, or any other mental health concerns, I can offer some coping strategies. How are you feeling today?",
+        "response": default_responses.get(detected_lang, default_responses['english']),
         "crisis": False
     }
 
@@ -483,51 +667,398 @@ def get_base_template():
     <title>Mental Health Platform</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        .crisis-alert {{
-            background: linear-gradient(45deg, #ff6b6b, #ff8e8e);
-            color: white;
-            padding: 20px;
-            border-radius: 10px;
-            margin: 20px 0;
-            border: 2px solid #ff4444;
-        }}
-        .badge-item {{
-            background: linear-gradient(45deg, #4ecdc4, #44a08d);
-            color: white;
-            padding: 10px 15px;
-            margin: 5px;
-            border-radius: 20px;
-            display: inline-block;
-        }}
-        .resource-card {{
-            transition: transform 0.3s;
-        }}
-        .resource-card:hover {{
-            transform: translateY(-5px);
-        }}
-        .points-display {{
-            background: linear-gradient(45deg, #667eea, #764ba2);
-            color: white;
-            padding: 15px;
-            border-radius: 10px;
-            text-align: center;
+        /* === PREMIUM TYPOGRAPHY === */
+        * {{
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
         }}
         
-        /* Dark mode specific styles */
+        /* === PREMIUM BODY & BACKGROUNDS === */
+        body {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            background-attachment: fixed;
+            font-weight: 400;
+            letter-spacing: -0.01em;
+        }}
+        
+        [data-bs-theme="dark"] body {{
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+        }}
+        
+        /* === GLASSMORPHISM CONTAINER === */
+        .container {{
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }}
+        
+        /* === PREMIUM NAVBAR === */
+        .navbar {{
+            background: rgba(255, 255, 255, 0.1) !important;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }}
+        
+        [data-bs-theme="dark"] .navbar {{
+            background: rgba(0, 0, 0, 0.2) !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }}
+        
+        .navbar-brand {{
+            font-weight: 700;
+            font-size: 1.5rem;
+            color: white !important;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }}
+        
+        .nav-link {{
+            color: rgba(255, 255, 255, 0.9) !important;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            padding: 0.75rem 1rem !important;
+            border-radius: 8px;
+            margin: 0 2px;
+        }}
+        
+        .nav-link:hover {{
+            color: white !important;
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-1px);
+        }}
+        
+        /* === PREMIUM CARDS === */
+        .card {{
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            overflow: hidden;
+        }}
+        
+        .card:hover {{
+            transform: translateY(-8px);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.2);
+            border-color: rgba(255, 255, 255, 0.3);
+        }}
+        
         [data-bs-theme="dark"] .card {{
-            background-color: #2d3748;
-            border-color: #4a5568;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
         }}
-        [data-bs-theme="dark"] .form-control, [data-bs-theme="dark"] .form-select {{
-            background-color: #4a5568;
-            border-color: #6c757d;
-            color: #fff;
+        
+        [data-bs-theme="dark"] .card:hover {{
+            border-color: rgba(255, 255, 255, 0.2);
         }}
-        [data-bs-theme="dark"] .form-control:focus, [data-bs-theme="dark"] .form-select:focus {{
-            background-color: #4a5568;
-            border-color: #80bdff;
-            color: #fff;
+        
+        .card-body {{
+            padding: 2rem;
+            color: white;
+        }}
+        
+        /* === PREMIUM BUTTONS === */
+        .btn {{
+            border-radius: 12px;
+            padding: 12px 24px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-size: 0.875rem;
+            border: none;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+        }}
+        
+        .btn::before {{
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s;
+        }}
+        
+        .btn:hover::before {{
+            left: 100%;
+        }}
+        
+        .btn-primary {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }}
+        
+        .btn-primary:hover {{
+            background: linear-gradient(135deg, #5a6fd8 0%, #6a4190 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(102, 126, 234, 0.4);
+        }}
+        
+        .btn-success {{
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }}
+        
+        .btn-success:hover {{
+            background: linear-gradient(135deg, #0f8a7f 0%, #32d470 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(17, 153, 142, 0.4);
+        }}
+        
+        .btn-info {{
+            background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+        }}
+        
+        .btn-info:hover {{
+            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(59, 130, 246, 0.4);
+        }}
+        
+        .btn-warning {{
+            background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+        }}
+        
+        .btn-warning:hover {{
+            background: linear-gradient(135deg, #d97706 0%, #dc2626 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(245, 158, 11, 0.4);
+        }}
+        
+        /* === PREMIUM FORMS === */
+        .form-control, .form-select {{
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            padding: 12px 18px;
+            color: white;
+            font-weight: 400;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }}
+        
+        .form-control::placeholder {{
+            color: rgba(255, 255, 255, 0.6);
+        }}
+        
+        .form-control:focus, .form-select:focus {{
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.4);
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+            color: white;
+            outline: none;
+        }}
+        
+        [data-bs-theme="dark"] .form-control,
+        [data-bs-theme="dark"] .form-select {{
+            background: rgba(0, 0, 0, 0.2);
+            border-color: rgba(255, 255, 255, 0.1);
+        }}
+        
+        [data-bs-theme="dark"] .form-control:focus,
+        [data-bs-theme="dark"] .form-select:focus {{
+            background: rgba(0, 0, 0, 0.3);
+            border-color: rgba(255, 255, 255, 0.2);
+        }}
+        
+        /* === PREMIUM ALERTS === */
+        .alert {{
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            color: white;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.1);
+        }}
+        
+        .alert-success {{
+            background: rgba(17, 153, 142, 0.2);
+            border-color: rgba(17, 153, 142, 0.3);
+        }}
+        
+        .alert-danger {{
+            background: rgba(239, 68, 68, 0.2);
+            border-color: rgba(239, 68, 68, 0.3);
+        }}
+        
+        /* === CRISIS ALERT === */
+        .crisis-alert {{
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(220, 38, 38, 0.3) 100%);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            color: white;
+            padding: 24px;
+            border-radius: 20px;
+            margin: 24px 0;
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            box-shadow: 0 20px 40px rgba(239, 68, 68, 0.1);
+            animation: pulse 2s infinite;
+        }}
+        
+        @keyframes pulse {{
+            0% {{ box-shadow: 0 20px 40px rgba(239, 68, 68, 0.1); }}
+            50% {{ box-shadow: 0 25px 50px rgba(239, 68, 68, 0.2); }}
+            100% {{ box-shadow: 0 20px 40px rgba(239, 68, 68, 0.1); }}
+        }}
+        
+        /* === BADGE ITEMS === */
+        .badge-item {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 20px;
+            margin: 6px;
+            border-radius: 25px;
+            display: inline-block;
+            font-weight: 600;
+            box-shadow: 0 8px 25px rgba(102, 126, 234, 0.3);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }}
+        
+        .badge-item:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(102, 126, 234, 0.4);
+        }}
+        
+        /* === RESOURCE CARDS === */
+        .resource-card {{
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+        }}
+        
+        .resource-card:hover {{
+            transform: translateY(-10px) scale(1.02);
+        }}
+        
+        .resource-card::after {{
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            border-radius: 20px;
+            pointer-events: none;
+        }}
+        
+        .resource-card:hover::after {{
+            opacity: 1;
+        }}
+        
+        /* === POINTS DISPLAY === */
+        .points-display {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(102, 126, 234, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }}
+        
+        /* === JUMBOTRON === */
+        .jumbotron {{
+            background: rgba(255, 255, 255, 0.1) !important;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 24px;
+            color: white;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.1);
+        }}
+        
+        /* === PREMIUM ICONS === */
+        .fa-3x {{
+            filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.2));
+            transition: all 0.3s ease;
+        }}
+        
+        .card:hover .fa-3x {{
+            transform: scale(1.1);
+        }}
+        
+        /* === PREMIUM HEADINGS === */
+        h1, h2, h3, h4, h5, h6 {{
+            font-weight: 700;
+            color: white;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }}
+        
+        .display-4 {{
+            font-weight: 800;
+            background: linear-gradient(135deg, #ffffff 0%, #f8f9ff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }}
+        
+        /* === ENHANCED SCROLLBAR === */
+        ::-webkit-scrollbar {{
+            width: 8px;
+        }}
+        
+        ::-webkit-scrollbar-track {{
+            background: rgba(255, 255, 255, 0.1);
+        }}
+        
+        ::-webkit-scrollbar-thumb {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 4px;
+        }}
+        
+        ::-webkit-scrollbar-thumb:hover {{
+            background: linear-gradient(135deg, #5a6fd8 0%, #6a4190 100%);
+        }}
+        
+        /* === ANIMATIONS === */
+        @keyframes fadeInUp {{
+            from {{
+                opacity: 0;
+                transform: translateY(30px);
+            }}
+            to {{
+                opacity: 1;
+                transform: translateY(0);
+            }}
+        }}
+        
+        .card {{
+            animation: fadeInUp 0.6s ease forwards;
+        }}
+        
+        .card:nth-child(2) {{ animation-delay: 0.1s; }}
+        .card:nth-child(3) {{ animation-delay: 0.2s; }}
+        .card:nth-child(4) {{ animation-delay: 0.3s; }}
+        
+        /* === RESPONSIVE ENHANCEMENTS === */
+        @media (max-width: 768px) {{
+            .card-body {{
+                padding: 1.5rem;
+            }}
+            
+            .btn {{
+                padding: 10px 20px;
+                font-size: 0.8rem;
+            }}
+            
+            .navbar-brand {{
+                font-size: 1.3rem;
+            }}
         }}
     </style>
 </head>
@@ -668,6 +1199,127 @@ def get_home_template():
 # Routes
 @app.route('/')
 def home():
+    # If user is not registered, redirect to welcome/signin page
+    if not session.get('user_email'):
+        return redirect(url_for('welcome'))
+    
+    # If user is signed in, show the dashboard
+    user_hash = get_or_create_user()
+    
+    # Get user data for progress display
+    conn = sqlite3.connect('mental_health.db')
+    c = conn.cursor()
+    c.execute('SELECT total_points, badges FROM users WHERE user_hash = ?', (user_hash,))
+    result = c.fetchone()
+    conn.close()
+    
+    user_data = None
+    if result:
+        user_data = {
+            'total_points': result[0],
+            'badges': json.loads(result[1])
+        }
+    
+    template = get_base_template().replace('{% block content %}{% endblock %}', get_home_template())
+    return render_template_string(template, user_data=user_data)
+
+@app.route('/welcome')
+def welcome():
+    """Welcome page that serves as the start page with signup/signin options"""
+    template = get_base_template().replace('{% block content %}{% endblock %}', '''
+    <div class="hero-section text-center py-5 mb-5">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-lg-8">
+                    <div class="hero-card p-5 rounded shadow-lg">
+                        <i class="fas fa-heart hero-icon mb-4"></i>
+                        <h1 class="display-4 fw-bold mb-3">Welcome to Your Mental Wellness Journey</h1>
+                        <p class="lead mb-4">A safe, private space for mental health support with AI guidance, assessments, and resources in multiple languages</p>
+                        
+                        <div class="row g-4 mb-5">
+                            <div class="col-md-4">
+                                <div class="feature-card h-100 p-3">
+                                    <i class="fas fa-shield-alt feature-icon mb-3"></i>
+                                    <h5>Complete Privacy</h5>
+                                    <p class="small">No names required. Your mental health journey stays anonymous.</p>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="feature-card h-100 p-3">
+                                    <i class="fas fa-language feature-icon mb-3"></i>
+                                    <h5>Multi-Language</h5>
+                                    <p class="small">Support in English, Hindi, Hinglish & Marathi</p>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="feature-card h-100 p-3">
+                                    <i class="fas fa-robot feature-icon mb-3"></i>
+                                    <h5>AI-Powered</h5>
+                                    <p class="small">Intelligent chatbot with crisis detection & support</p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="auth-buttons">
+                            <a href="/signup" class="btn btn-primary btn-lg me-3 px-4">
+                                <i class="fas fa-user-plus me-2"></i>Get Started
+                            </a>
+                            <a href="/signin" class="btn btn-outline-primary btn-lg px-4">
+                                <i class="fas fa-sign-in-alt me-2"></i>Sign In
+                            </a>
+                        </div>
+                        
+                        <div class="mt-4">
+                            <p class="small text-muted">
+                                Or <a href="/dashboard" class="text-decoration-none">continue anonymously</a> without creating an account
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="container">
+        <div class="row">
+            <div class="col-md-4">
+                <div class="info-card text-center p-4 mb-4">
+                    <i class="fas fa-clipboard-check info-icon mb-3"></i>
+                    <h5>Mental Health Assessments</h5>
+                    <p>PHQ-9 & GAD-7 screenings with instant results</p>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="info-card text-center p-4 mb-4">
+                    <i class="fas fa-book-open info-icon mb-3"></i>
+                    <h5>Resource Library</h5>
+                    <p>Curated mental health resources in multiple languages</p>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="info-card text-center p-4 mb-4">
+                    <i class="fas fa-calendar-alt info-icon mb-3"></i>
+                    <h5>Professional Support</h5>
+                    <p>Connect with licensed counselors confidentially</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="crisis-card text-center p-4 mt-4">
+            <h5><i class="fas fa-exclamation-triangle me-2"></i>Need Immediate Help?</h5>
+            <div class="row mt-3">
+                <div class="col-md-4"><strong>US:</strong> 988 Suicide & Crisis Lifeline</div>
+                <div class="col-md-4"><strong>UK:</strong> 116 123 Samaritans</div>
+                <div class="col-md-4"><strong>India:</strong> 1860-2662-345 Vandrevala</div>
+            </div>
+        </div>
+    </div>
+    ''')
+    return render_template_string(template)
+
+@app.route('/dashboard')
+def dashboard():
+    """Original dashboard - accessible for anonymous users"""
     user_hash = get_or_create_user()
     
     # Get user data for progress display
