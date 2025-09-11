@@ -132,8 +132,6 @@ def add_points(user_hash, points, badge=None):
     conn.commit()
     conn.close()
     
-    # Debug: Flash a message to confirm points were added
-    flash(f"Points added: +{points}" + (f" | Badge earned: {badge}" if badge else ""), "success")
 
 # Crisis detection function
 def detect_crisis(text):
@@ -364,7 +362,7 @@ def get_base_template():
     return base_html
 
 def get_home_template():
-    content = '''
+    return '''
 <div class="row">
     <div class="col-md-8">
         <div class="jumbotron bg-light p-5 rounded">
@@ -446,7 +444,7 @@ def get_home_template():
         </div>
     </div>
 </div>
-''')
+'''
 
 # Routes
 @app.route('/')
@@ -467,7 +465,8 @@ def home():
             'badges': json.loads(result[1])
         }
     
-    return render_template_string(get_home_template().replace('{% block content %}{% endblock %}', content), user_data=user_data)
+    template = get_base_template().replace('{% block content %}{% endblock %}', get_home_template())
+    return render_template_string(template, user_data=user_data)
 
 @app.route('/screening')
 def screening():
@@ -547,7 +546,7 @@ def phq9_form():
         </div>
         '''
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-clipboard-check"></i> PHQ-9 Depression Screening</h2>
     <p class="lead">Over the last 2 weeks, how often have you been bothered by any of the following problems?</p>
     
@@ -601,7 +600,7 @@ def phq9_submit():
         </div>
         '''
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-chart-line"></i> PHQ-9 Results</h2>
     
     {crisis_alert_html}
@@ -690,7 +689,7 @@ def gad7_form():
         </div>
         '''
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-clipboard-check"></i> GAD-7 Anxiety Screening</h2>
     <p class="lead">Over the last 2 weeks, how often have you been bothered by the following problems?</p>
     
@@ -722,7 +721,7 @@ def gad7_submit():
     if score >= 10:
         add_points(user_hash, 0, "Anxiety Awareness")
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-chart-line"></i> GAD-7 Results</h2>
     
     <div class="row">
@@ -954,7 +953,7 @@ def resources():
         
         resources_html += '</div>'
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-book"></i> Psychoeducational Resource Hub</h2>
     <p class="lead">Access mental health resources in multiple languages. Complete resources to earn points!</p>
     
@@ -1258,7 +1257,7 @@ def progress():
     else:
         screenings_html = '<p class="text-muted">No screenings completed yet.</p>'
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-chart-line"></i> Your Mental Health Progress</h2>
     <p class="lead">Track your journey and celebrate your achievements!</p>
     
@@ -1336,32 +1335,6 @@ def progress():
     ''')
     return render_template_string(template)
 
-@app.route('/debug')
-def debug():
-    user_hash = get_or_create_user()
-    
-    conn = sqlite3.connect('mental_health.db')
-    c = conn.cursor()
-    
-    c.execute('SELECT * FROM users WHERE user_hash = ?', (user_hash,))
-    user_data = c.fetchone()
-    
-    c.execute('SELECT COUNT(*) FROM users')
-    total_users = c.fetchone()[0]
-    
-    c.execute('SELECT * FROM screenings WHERE user_hash = ?', (user_hash,))
-    user_screenings = c.fetchall()
-    
-    conn.close()
-    
-    return f'''
-    <h2>Debug Info</h2>
-    <p><strong>User Hash:</strong> {user_hash}</p>
-    <p><strong>User Data:</strong> {user_data}</p>
-    <p><strong>Total Users:</strong> {total_users}</p>
-    <p><strong>User Screenings:</strong> {user_screenings}</p>
-    <p><strong>Session:</strong> {dict(session)}</p>
-    '''
 
 @app.route('/admin')
 def admin_dashboard():
@@ -1410,7 +1383,7 @@ def admin_dashboard():
     if not alerts_html:
         alerts_html = '<p class="text-muted">No crisis alerts in the system.</p>'
     
-    template = BASE_TEMPLATE.replace('{% block content %}{% endblock %}', f'''
+    template = get_base_template().replace('{% block content %}{% endblock %}', f'''
     <h2><i class="fas fa-tachometer-alt"></i> Admin Dashboard</h2>
     <p class="lead">Anonymous aggregated mental health platform statistics</p>
     
