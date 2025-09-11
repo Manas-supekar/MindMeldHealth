@@ -275,6 +275,7 @@ def get_chatbot_response(message):
             "helplines": {
                 "US": "988 Suicide & Crisis Lifeline",
                 "UK": "116 123 Samaritans",
+                "India": "1860-2662-345 Vandrevala Foundation",
                 "International": "https://findahelpline.com"
             }
         }
@@ -655,6 +656,7 @@ def get_home_template():
                 <ul class="list-unstyled">
                     <li><i class="fas fa-phone"></i> <strong>US:</strong> 988 Suicide & Crisis Lifeline</li>
                     <li><i class="fas fa-phone"></i> <strong>UK:</strong> 116 123 Samaritans</li>
+                    <li><i class="fas fa-phone"></i> <strong>India:</strong> 1860-2662-345 Vandrevala Foundation</li>
                     <li><i class="fas fa-globe"></i> <a href="https://findahelpline.com" target="_blank">International Helplines</a></li>
                 </ul>
             </div>
@@ -810,7 +812,8 @@ def phq9_submit():
             <ul>
                 <li><strong>US:</strong> 988 Suicide & Crisis Lifeline</li>
                 <li><strong>UK:</strong> 116 123 Samaritans</li>
-                <li><strong>Emergency:</strong> Call 911/999</li>
+                <li><strong>India:</strong> 1860-2662-345 Vandrevala Foundation</li>
+                <li><strong>Emergency:</strong> Call 911/999/112</li>
                 <li><strong>International:</strong> <a href="https://findahelpline.com" target="_blank" style="color: white;">Find local helpline</a></li>
             </ul>
             <p>You are not alone. Professional help is available 24/7.</p>
@@ -1037,7 +1040,8 @@ def chatbot():
                     <ul class="list-unstyled small">
                         <li><strong>US:</strong> 988 Suicide & Crisis Lifeline</li>
                         <li><strong>UK:</strong> 116 123 Samaritans</li>
-                        <li><strong>Emergency:</strong> Call 911/999</li>
+                        <li><strong>India:</strong> 1860-2662-345 Vandrevala Foundation</li>
+                        <li><strong>Emergency:</strong> Call 911/999/112</li>
                     </ul>
                 </div>
             </div>
